@@ -127,6 +127,14 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openFolder(uri: Uri) {
+        // A change or an undo that is under way belongs to the folder on screen: its result goes
+        // into that list, and the undo is still reading the copy of the original that forgetting
+        // it below would delete. The menu does not offer the change meanwhile; this is for a
+        // picker that was already open.
+        if (_state.value.saving) {
+            send(app.getString(R.string.folder_change_while_saving))
+            return
+        }
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching { app.contentResolver.takePersistableUriPermission(uri, flags) }
             .onFailure { Log.w(TAG, "Cannot persist permission for $uri", it) }
@@ -271,7 +279,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         scanner.reload(treeUri, pending.item)
                     } catch (e: Exception) {
                         Log.w(TAG, "Cannot read ${pending.item.name} again after the change", e)
-                        pending.item.withWrittenDate(wholeSeconds, zone, outcome.zoneStored)
+                        pending.item.withWrittenDate(wholeSeconds, zone, outcome.zoneInFile)
                     }
                     outcome to updated
                 }

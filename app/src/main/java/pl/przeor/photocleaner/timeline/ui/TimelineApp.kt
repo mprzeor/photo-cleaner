@@ -156,6 +156,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.change_folder)) },
+                                enabled = !state.saving,
                                 onClick = {
                                     menuOpen = false
                                     picker.launch(null)

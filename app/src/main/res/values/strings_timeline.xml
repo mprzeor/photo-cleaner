@@ -3,6 +3,7 @@
     <!-- Texts of the Timeline function. -->
     <string name="pick_folder">Choose folder</string>
     <string name="change_folder">Change folder</string>
+    <string name="folder_change_while_saving">A date is still being written, so the folder was not changed. Pick it again in a moment</string>
     <string name="rescan">Check for changes</string>
     <string name="menu_full_rescan">Read all files again</string>
     <string name="filter_undated">Show only files without a date</string>

@@ -3,7 +3,7 @@ package pl.przeor.photocleaner.geo.io
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
-import java.io.IOException
+import pl.przeor.photocleaner.di.FolderListing
 
 /** Thin wrappers over DocumentsContract for the folder picked with ACTION_OPEN_DOCUMENT_TREE. */
 object SafOps {
@@ -34,12 +34,13 @@ object SafOps {
 
     /**
      * Every file under the picked folder, subfolders included, each with its folder relative to the
-     * picked one (see [TreeWalker] for what is skipped). [onFolder] runs before each folder is listed.
+     * picked one (see [TreeWalker] for what is skipped). [onFolder] runs before each folder is
+     * listed, and before each wait for one that is still loading.
      */
     fun listTree(resolver: ContentResolver, treeUri: Uri, onFolder: () -> Unit = {}): TreeWalker.Listing<ChildDoc> =
         TreeWalker.walk(
             root = treeRoot(treeUri),
-            children = { listChildren(resolver, treeUri, it.uri) },
+            children = { listChildren(resolver, treeUri, it.uri, onFolder) },
             isFolder = { it.isDirectory },
             name = { it.name },
             key = { it.documentId },
@@ -55,7 +56,11 @@ object SafOps {
         return if (path.isEmpty()) volumeName else "$volumeName/$path"
     }
 
-    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentUri: Uri): List<ChildDoc> {
+    /**
+     * Direct children of the folder [parentDocumentUri], all of them (see [FolderListing]).
+     * [beforeWaiting] runs before each wait for a folder that is still loading.
+     */
+    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentUri: Uri, beforeWaiting: () -> Unit = {}): List<ChildDoc> {
         val parentId = DocumentsContract.getDocumentId(parentDocumentUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
         val projection = arrayOf(
@@ -65,21 +70,24 @@ object SafOps {
             DocumentsContract.Document.COLUMN_SIZE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
-        val result = ArrayList<ChildDoc>()
-        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val documentId = cursor.getString(0) ?: continue
-                val name = cursor.getString(1) ?: continue
-                result += ChildDoc(
-                    uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
-                    documentId = documentId,
-                    name = name,
-                    mime = cursor.getString(2) ?: "",
-                    size = if (cursor.isNull(3)) 0L else cursor.getLong(3),
-                    lastModified = if (cursor.isNull(4)) 0L else cursor.getLong(4),
-                )
+        val ask = {
+            FolderListing.ask(resolver, childrenUri, projection) { cursor ->
+                val documentId = cursor.getString(0)
+                val name = cursor.getString(1)
+                if (documentId == null || name == null) {
+                    null
+                } else {
+                    ChildDoc(
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
+                        documentId = documentId,
+                        name = name,
+                        mime = cursor.getString(2) ?: "",
+                        size = if (cursor.isNull(3)) 0L else cursor.getLong(3),
+                        lastModified = if (cursor.isNull(4)) 0L else cursor.getLong(4),
+                    )
+                }
             }
-        } ?: throw IOException("Cannot read the folder contents")
-        return result
+        }
+        return FolderListing.whole(ask, beforeWaiting)
     }
 }

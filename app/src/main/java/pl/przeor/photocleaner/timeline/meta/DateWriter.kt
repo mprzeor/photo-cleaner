@@ -92,10 +92,19 @@ object DateWriter {
          * time went in; a video names its zone in a field that cannot take the new one.
          */
         val zoneStored: Boolean,
+        /**
+         * True when the file itself now names the zone of the write. A video that names no zone
+         * still names none after it: nothing was left unsaved ([zoneStored]), yet the zone is
+         * nowhere in the file, and must not be shown as if it had been read from it.
+         */
+        val zoneInFile: Boolean,
         val undo: Undo,
     )
 
-    private class Done(val undo: Undo, val zoneStored: Boolean)
+    private class Done(val undo: Undo, val zoneStored: Boolean, val zoneInFile: Boolean = zoneStored) {
+        constructor(undo: Undo, named: Mp4DateWriter.NamedZone) :
+            this(undo, zoneStored = named != Mp4DateWriter.NamedZone.OTHER, zoneInFile = named == Mp4DateWriter.NamedZone.WRITTEN)
+    }
 
     /** Thrown before anything is written: the file has a date that the scan could not read, so nobody has seen what a write would replace. */
     class UnseenDateException(message: String) : IOException(message)
@@ -146,13 +155,15 @@ object DateWriter {
             Support.MP4 -> writeMp4(context, item, epochMillis, zone, backup)
             Support.NONE -> throw IOException("Format ${item.mime} does not support writing a date")
         }
-        Outcome(FileTimes.apply(context, item.uri, item.mime, epochMillis), done.zoneStored, done.undo)
+        Outcome(FileTimes.apply(context, item.uri, item.mime, epochMillis), done.zoneStored, done.zoneInFile, done.undo)
     }
 
     /**
      * Takes back the write that produced [undo]: restores the bytes it changed (or the whole original
      * file) and then the modification time the file had before (when it is known and the app may
      * set it). Throws [FileChangedException] when the file no longer holds what that write left in it.
+     * Fields that are back as they were already – an earlier undo got as far as its last byte – are
+     * left as they are, and the undo is done.
      */
     fun revert(context: Context, item: MediaItem, undo: Undo, previousLastModified: Long): FileTimes.Result = MediaWrites.exclusive {
         PendingWrites.finish(context, item.uri) // as in [write]
@@ -220,17 +231,18 @@ object DateWriter {
         val descriptor = openReadWrite(context, item.uri)
         // The moment is always stored. The zone is not when the file names one in a field that
         // cannot take the new one (a textual date in UTC, or in a form the writer does not know).
+        // A file that names no zone is given none: nothing is at odds, and it still names none.
         if (descriptor != null) {
             return descriptor.asRandomAccessTarget().use {
                 val patches = Mp4DateWriter.writeCreationTime(it, epochMillis, zone, SafePatch.applier(context, item.uri, item.name))
-                Done(Undo.Patches(patches), zoneStored = Mp4DateWriter.namesNoOtherZone(it, epochMillis, zone))
+                Done(Undo.Patches(patches), Mp4DateWriter.namedZone(it, epochMillis, zone))
             }
         }
         val copied = viaPrivateCopy(context, item, backup) { copy ->
             Mp4DateWriter.writeCreationTime(copy, epochMillis, zone)
-            Mp4DateWriter.namesNoOtherZone(copy, epochMillis, zone)
+            Mp4DateWriter.namedZone(copy, epochMillis, zone)
         } ?: throw IOException("The date could not be written")
-        return Done(Undo.Original(backup, copied.written, copied.original), zoneStored = copied.result)
+        return Done(Undo.Original(backup, copied.written, copied.original), copied.result)
     }
 
     /** A read/write descriptor for patching in place, or null when the provider offers no random-access write. */

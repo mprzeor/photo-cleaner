@@ -28,7 +28,12 @@ zmienia nazw – modyfikuje wyłącznie metadane w miejscu.
 2. **Scan folder** – aplikacja listuje pliki multimedialne w wybranym katalogu i we wszystkich jego
    podkatalogach, dowolnie głęboko. Katalogi ukryte (nazwa zaczyna się od kropki, np.
    `.thumbnails`) nie są przeszukiwane; podkatalog, którego nie da się odczytać, jest pomijany
-   i policzony w podsumowaniu. Katalog albo plik, który dostawca pokazuje w dwóch miejscach,
+   i policzony w podsumowaniu. Katalog, który dostawca dopiero wczytuje (dysk w chmurze
+   odpowiada wtedy od razu tą częścią listy, którą już ma), nie jest brany za cały: aplikacja
+   pyta o niego ponownie, aż lista będzie kompletna, najwyżej przez 30 sekund
+   (`di/FolderListing`). Katalog, który w tym czasie się nie wczytał albo którego lista przyszła
+   z błędem dostawcy, liczy się jak taki, którego nie da się odczytać – a nie jak katalog
+   z mniejszą liczbą plików. Katalog albo plik, który dostawca pokazuje w dwóch miejscach,
    liczy się raz. Ponowny skan najpierw zwalnia wyniki poprzedniego (pliki z sygnaturami
    wyglądu), żeby dwa zbiory nie leżały w pamięci naraz. Z każdego pliku aplikacja czyta pozycję GPS oraz datę wykonania (EXIF dla zdjęć, metadane MP4 dla wideo).
    Pozycja `0, 0` jest traktowana jak jej brak. Plik, którego metadanych nie udało się odczytać

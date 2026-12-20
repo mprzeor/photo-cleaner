@@ -62,7 +62,11 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   goes to the same album.
 - **What cannot be read is not taken for empty.** A folder of unfinished writes that cannot be
   listed, or a record of one that cannot be read right now, stops every write until it can:
-  the unfinished write may belong to the very file about to be written. A file whose size
+  the unfinished write may belong to the very file about to be written. A folder its
+  provider is still loading (a cloud drive answers at once with the part it has so far) is
+  asked for again until the listing is complete; one that is not after 30 seconds, or comes
+  with an error, counts as a folder that cannot be listed, not as one with fewer files
+  (`di/FolderListing.kt`). A file whose size
   its provider does not tell is not written to. A file whose metadata could not be read when
   the folder was scanned only looks like one without a date or position: Geo leaves it out,
   and Timeline reads it again before a write and writes only when it then turns out to have
@@ -175,6 +179,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ MediaWrites.kt           the one lock every write, undo and repair of Geo and Timeline holds
 │  ├─ DocumentKey.kt           tells that two addresses mean one file, whichever picked folder they go through
 │  ├─ ContentSample.kt         a sample of what a write leaves alone, to tell the file from another one later
+│  ├─ FolderListing.kt         lists a folder whole: waits for a provider that is still loading it
 │  └─ RecoveredFiles.kt        where copies go that can no longer be written where they belong
 ├─ ui/
 │  ├─ start/StartScreen.kt     the start screen: choice between the three functions
@@ -278,7 +283,8 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
 ---
 
 #### Scan pipeline (`ScanEngine.runScan`)
-1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped).
+1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped,
+   a directory its provider is still loading is waited for).
 2. Load all cache rows, split entries into hits / misses.
 3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`.
 4. Results stream to a writer coroutine that upserts in batches of 32.

@@ -71,12 +71,22 @@ class BytePatch(val offset: Long, val old: ByteArray, val new: ByteArray) {
          * write left there ([FileChangedException] otherwise), so a file that was edited in the
          * meantime is never patched with stale data. The undo is a write like any other and goes
          * through [apply], so that one cut short is settled too.
+         *
+         * A file whose ranges all hold the old bytes is already as the undo would leave it, and
+         * that is the undo done, not a file that was changed. An undo leaves it so when it wrote
+         * its last byte and was stopped before that could be read back: the journal finds such a
+         * write complete and lets it stand ([PatchJournal.finish]), and the undo, asked for
+         * again, has nothing left to put back.
          */
         fun revert(target: RandomAccessTarget, patches: List<BytePatch>, apply: PatchApplier = PatchApplier.Direct) {
             // A range the write left as it was has nothing to put back and says nothing about the
             // file: it reads "not written" and "written" alike.
             val changed = patches.filterNot { it.changesNothing }
-            if (changed.isNotEmpty() && stateOf(target, changed) != State.WRITTEN) throw FileChangedException()
+            when (stateOf(target, changed)) {
+                State.WRITTEN -> Unit
+                State.NOT_WRITTEN -> return
+                State.PARTLY_WRITTEN, State.CHANGED -> throw FileChangedException()
+            }
             apply.run(target, changed.map { it.inverse() }) {
                 if (stateOf(target, changed) != State.NOT_WRITTEN) throw IOException("The file content differs after undoing")
             }

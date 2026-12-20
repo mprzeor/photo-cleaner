@@ -25,7 +25,7 @@ import java.util.Locale
  * The zone the file names for its date is that of the textual date, else Samsung's key
  * ([Mp4Dates.offset]). A textual date in UTC (`…Z`) has no room for another offset, and one in a
  * form this writer does not know is left alone: the file then still names its old zone, which
- * [namesNoOtherZone] tells.
+ * [namedZone] tells.
  */
 object Mp4DateWriter {
     /** Seconds between the MP4 epoch (1904-01-01 UTC) and the Unix epoch (1970-01-01 UTC). */
@@ -105,17 +105,34 @@ object Mp4DateWriter {
         return patches
     }
 
+    /** What a file says about the zone of its date once [writeCreationTime] has gone through. */
+    enum class NamedZone {
+        /** The zone of the write. */
+        WRITTEN,
+
+        /**
+         * Another one: its textual date is in UTC or in a form that could not be rewritten. The
+         * moment itself is stored all the same.
+         */
+        OTHER,
+
+        /** None at all: nothing in the file disagrees with the write, and nothing in it says the zone either. */
+        NONE,
+    }
+
     /**
-     * False when the file, read again after [writeCreationTime], names another zone for its date
-     * than [zone]: its textual date is in UTC or in a form that could not be rewritten. The moment
-     * itself is stored either way. A file that names no zone at all has nothing that disagrees.
+     * Which zone the file, read again after [writeCreationTime], names for its date, set against
+     * [zone] at [epochMillis]. A file that cannot be read again is taken to name none.
      * Never throws: this is asked after the write went through, and must not turn it into a failure.
      */
-    fun namesNoOtherZone(target: RandomAccessTarget, epochMillis: Long, zone: ZoneId): Boolean = try {
-        val named = readDates(target)?.offset
-        named == null || named == zone.rules.getOffset(Instant.ofEpochMilli(epochMillis))
+    fun namedZone(target: RandomAccessTarget, epochMillis: Long, zone: ZoneId): NamedZone = try {
+        when (readDates(target)?.offset) {
+            null -> NamedZone.NONE
+            zone.rules.getOffset(Instant.ofEpochMilli(epochMillis)) -> NamedZone.WRITTEN
+            else -> NamedZone.OTHER
+        }
     } catch (e: Exception) {
-        true
+        NamedZone.NONE
     }
 
     /**
@@ -144,7 +161,8 @@ object Mp4DateWriter {
     /**
      * Takes a [writeCreationTime] back by restoring the old bytes of its [patches]. Refuses with
      * [FileChangedException], writing nothing, when the file no longer holds that write where it is
-     * read from: the check [BytePatch.revert] makes on every field the write set, and that the patches still lie inside the
+     * read from: the check [BytePatch.revert] makes on every field the write set (fields that are
+     * already back as they were are the undo done), and that the patches still lie inside the
      * file's `moov` atom. A writer without room to grow the header where it is (the Geo part adding
      * a position) appends a new header and turns the old one into a `free` atom. The old bytes are
      * then still where the patches point, but restoring them would change nothing a player reads.

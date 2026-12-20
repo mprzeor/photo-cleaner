@@ -28,7 +28,7 @@ class MediaItemTest {
 
     @Test
     fun `a file whose date was written shows that date and zone`() {
-        val after = undated.withWrittenDate(written, warsaw, zoneStored = true)
+        val after = undated.withWrittenDate(written, warsaw, zoneInFile = true)
 
         assertEquals(undated.copy(takenAt = written, zoneOffset = ZoneOffset.ofHours(2), metadataRead = false), after)
         assertEquals(written, after.timelineTime)
@@ -42,7 +42,7 @@ class MediaItemTest {
         // an in-place write, so nothing but this would make the next scan read it again.
         assertTrue(undated.metadataRead)
 
-        val after = undated.withWrittenDate(written, warsaw, zoneStored = true)
+        val after = undated.withWrittenDate(written, warsaw, zoneInFile = true)
 
         assertFalse(after.metadataRead)
         assertEquals(emptyList<Any>(), listOf(after).toCache())
@@ -57,17 +57,17 @@ class MediaItemTest {
         assertFalse("read, and found to have none", undated.dateUnknown)
         assertFalse("read, and found to have one", undated.copy(takenAt = written).dateUnknown)
         // What the app wrote itself is known, though the file was not read again after it.
-        assertFalse(undated.withWrittenDate(written, warsaw, zoneStored = true).dateUnknown)
-        assertFalse(unread.withWrittenDate(written, warsaw, zoneStored = true).dateUnknown)
+        assertFalse(undated.withWrittenDate(written, warsaw, zoneInFile = true).dateUnknown)
+        assertFalse(unread.withWrittenDate(written, warsaw, zoneInFile = true).dateUnknown)
     }
 
     @Test
     fun `a zone the file has no field for is not claimed`() {
         val heic = undated.copy(zoneOffset = ZoneOffset.ofHours(9))
 
-        assertEquals(null, undated.withWrittenDate(written, warsaw, zoneStored = false).zoneOffset)
-        assertEquals(ZoneOffset.ofHours(9), heic.withWrittenDate(written, warsaw, zoneStored = false).zoneOffset)
-        assertEquals(written, heic.withWrittenDate(written, warsaw, zoneStored = false).takenAt)
+        assertEquals(null, undated.withWrittenDate(written, warsaw, zoneInFile = false).zoneOffset)
+        assertEquals(ZoneOffset.ofHours(9), heic.withWrittenDate(written, warsaw, zoneInFile = false).zoneOffset)
+        assertEquals(written, heic.withWrittenDate(written, warsaw, zoneInFile = false).takenAt)
     }
 
     @Test
@@ -77,5 +77,22 @@ class MediaItemTest {
         assertTrue(video.borrowsZone)
         assertFalse(video.copy(zoneOffset = ZoneOffset.ofHours(9)).borrowsZone)
         assertFalse("a photo's time is local time", undated.borrowsZone)
+    }
+
+    @Test
+    fun `a video that names no zone still borrows one after its date was written`() {
+        val video = undated.copy(isVideo = true, mime = "video/mp4")
+
+        // The write left no zone in the file, so none is shown as if it had been read from it:
+        // the video would lend it to the files around it instead of borrowing theirs.
+        val after = video.withWrittenDate(written, warsaw, zoneInFile = false)
+        assertEquals(written, after.takenAt)
+        assertEquals(null, after.zoneOffset)
+        assertTrue(after.borrowsZone)
+
+        // A video that names the zone of the write has it from then on.
+        val named = video.withWrittenDate(written, warsaw, zoneInFile = true)
+        assertEquals(ZoneOffset.ofHours(2), named.zoneOffset)
+        assertFalse(named.borrowsZone)
     }
 }

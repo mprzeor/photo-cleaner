@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import pl.przeor.photocleaner.timeline.meta.Mp4DateWriter.NamedZone
 import pl.przeor.photocleaner.timeline.meta.Mp4Samples.ByteArrayTarget
 import pl.przeor.photocleaner.timeline.meta.Mp4Samples.OLD_TEXT_DATE
 import java.io.IOException
@@ -83,7 +84,7 @@ class Mp4DateWriterTest {
             // What the reader makes of it: the moment that was asked for, in the zone that was asked for.
             assertEquals(before, may1st, Parsers.parseOffsetDateTime(dates.textDate)!!.toInstant().toEpochMilli())
             assertEquals(before, ZoneOffset.ofHours(9), dates.offset)
-            assertTrue(before, Mp4DateWriter.namesNoOtherZone(target, may1st, tokyo))
+            assertEquals(before, NamedZone.WRITTEN, Mp4DateWriter.namedZone(target, may1st, tokyo))
         }
     }
 
@@ -92,7 +93,9 @@ class Mp4DateWriterTest {
         val target = written("2020-01-01T00:00:00+00:00", zone = ZoneId.of("Europe/Warsaw"))
 
         assertEquals("2024-05-01T12:00:00+02:00", Mp4DateWriter.readDates(target)!!.textDate)
-        assertTrue(Mp4DateWriter.namesNoOtherZone(target, may1st, ZoneId.of("Europe/Warsaw")))
+        assertEquals(NamedZone.WRITTEN, Mp4DateWriter.namedZone(target, may1st, ZoneId.of("Europe/Warsaw")))
+        // The offset that counts is the one of the day that was written, not the zone's other one.
+        assertEquals(NamedZone.OTHER, Mp4DateWriter.namedZone(target, may1st, ZoneOffset.ofHours(1)))
     }
 
     @Test
@@ -105,9 +108,9 @@ class Mp4DateWriterTest {
             assertEquals(after, dates.textDate)
             assertEquals(may1st, dates.creationMillis)
             assertEquals(ZoneOffset.UTC, dates.offset)
-            assertFalse(Mp4DateWriter.namesNoOtherZone(target, may1st, tokyo))
+            assertEquals(NamedZone.OTHER, Mp4DateWriter.namedZone(target, may1st, tokyo))
             // Asked for UTC, nothing is left unsaid.
-            assertTrue(Mp4DateWriter.namesNoOtherZone(written(before, zone = ZoneOffset.UTC), may1st, ZoneOffset.UTC))
+            assertEquals(NamedZone.WRITTEN, Mp4DateWriter.namedZone(written(before, zone = ZoneOffset.UTC), may1st, ZoneOffset.UTC))
         }
     }
 
@@ -121,7 +124,7 @@ class Mp4DateWriterTest {
         assertEquals(before, dates.textDate)
         assertEquals(may1st, dates.creationMillis)       // the moment is in the header all the same
         assertEquals(ZoneOffset.ofHours(2), dates.offset) // but the file still names its old zone
-        assertFalse(Mp4DateWriter.namesNoOtherZone(target, may1st, tokyo))
+        assertEquals(NamedZone.OTHER, Mp4DateWriter.namedZone(target, may1st, tokyo))
     }
 
     @Test
@@ -134,7 +137,7 @@ class Mp4DateWriterTest {
 
         assertEquals(note, Mp4DateWriter.readDates(target)!!.textDate)
         assertEquals(2, strings(target.data, note))
-        assertTrue("a file that names no zone has nothing that disagrees", Mp4DateWriter.namesNoOtherZone(target, may1st, tokyo))
+        assertEquals("a file that names no zone has nothing that disagrees", NamedZone.NONE, Mp4DateWriter.namedZone(target, may1st, tokyo))
     }
 
     @Test
@@ -142,21 +145,35 @@ class Mp4DateWriterTest {
         val plain = written(textDate = null)
         assertNull(Mp4DateWriter.readDates(plain)!!.textDate)
         assertNull(Mp4DateWriter.readDates(plain)!!.offset)
-        assertTrue(Mp4DateWriter.namesNoOtherZone(plain, may1st, tokyo))
+        // Nothing is left unsaved in such a file, and the zone is not in it either: it must not
+        // be shown as if the file named it.
+        assertEquals(NamedZone.NONE, Mp4DateWriter.namedZone(plain, may1st, tokyo))
 
         val galaxy = written(textDate = null, utcOffset = "+0100")
         assertEquals(ZoneOffset.ofHours(9), Mp4DateWriter.readDates(galaxy)!!.offset)
-        assertTrue(Mp4DateWriter.namesNoOtherZone(galaxy, may1st, tokyo))
+        assertEquals(NamedZone.WRITTEN, Mp4DateWriter.namedZone(galaxy, may1st, tokyo))
 
         // Samsung's key in a form the writer leaves alone, but one the reader takes: the old zone stays.
         val zulu = written(textDate = null, utcOffset = "Z")
         assertEquals(ZoneOffset.UTC, Mp4DateWriter.readDates(zulu)!!.offset)
-        assertFalse(Mp4DateWriter.namesNoOtherZone(zulu, may1st, tokyo))
+        assertEquals(NamedZone.OTHER, Mp4DateWriter.namedZone(zulu, may1st, tokyo))
     }
 
     @Test
     fun askingAboutTheZoneOfAFileThatCannotBeReadIsNotAFailure() {
-        assertTrue(Mp4DateWriter.namesNoOtherZone(ByteArrayTarget(ByteArray(3)), may1st, tokyo))
+        assertEquals(NamedZone.NONE, Mp4DateWriter.namedZone(ByteArrayTarget(ByteArray(3)), may1st, tokyo))
+
+        // The storage went away right after the write: the file is taken to name no zone, so
+        // that none is shown as read from it and nothing is reported as left unsaved.
+        val data = written("2020-01-01T02:00:00+02:00").data
+        val unreadable = object : RandomAccessTarget {
+            override fun size(): Long = data.size.toLong()
+            override fun readFully(position: Long, dst: ByteBuffer) = throw IOException("storage went away")
+            override fun writeFully(position: Long, src: ByteBuffer) = throw IOException("storage went away")
+            override fun flush() {}
+            override fun close() {}
+        }
+        assertEquals(NamedZone.NONE, Mp4DateWriter.namedZone(unreadable, may1st, tokyo))
     }
 
     // ---- a write that fails half-way ---------------------------------------------------------
@@ -353,6 +370,23 @@ class Mp4DateWriterTest {
             Mp4DateWriter.revertCreationTime(target, patches)
             assertArrayEquals(original, target.data)
         }
+    }
+
+    @Test
+    fun anUndoThatIsAlreadyInTheFileIsDoneAndWritesNothing() {
+        // An earlier undo got as far as its last byte and was stopped before it could say so.
+        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "+0100")
+        val target = ByteArrayTarget(original.copyOf())
+        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
+        assertTrue(patches.isNotEmpty())
+        Mp4DateWriter.revertCreationTime(target, patches)
+        assertArrayEquals(original, target.data)
+
+        var runs = 0
+        Mp4DateWriter.revertCreationTime(target, patches) { _, _, _ -> runs++ }
+
+        assertEquals("nothing is written to a file that is already as it was", 0, runs)
+        assertArrayEquals(original, target.data)
     }
 
     @Test

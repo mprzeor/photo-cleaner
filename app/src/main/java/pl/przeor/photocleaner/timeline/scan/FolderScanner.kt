@@ -57,7 +57,7 @@ class FolderScanner(private val context: Context) {
                 TreeWalker.walk(
                     root = root,
                     children = { folder ->
-                        SafOps.listChildren(resolver, treeUri, folder.documentId)
+                        SafOps.listChildren(resolver, treeUri, folder.documentId) { ensureActive() }
                             .filter { it.isDirectory || (!TreeWalker.isHidden(it.name) && MediaTypes.isMedia(it.name, it.mime)) }
                             .also { kept ->
                                 listed += kept.count { !it.isDirectory }

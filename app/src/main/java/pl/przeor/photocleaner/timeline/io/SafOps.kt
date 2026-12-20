@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.system.Os
 import android.system.OsConstants
+import pl.przeor.photocleaner.di.FolderListing
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -44,16 +45,13 @@ object SafOps {
         return if (path.isEmpty()) volumeName else "$volumeName/$path"
     }
 
-    /** Direct children of the document [parentDocumentId] inside the tree [treeUri]. */
-    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentId: String): List<ChildDoc> {
+    /**
+     * Direct children of the document [parentDocumentId] inside the tree [treeUri], all of them
+     * (see [FolderListing]). [beforeWaiting] runs before each wait for a folder that is still loading.
+     */
+    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentId: String, beforeWaiting: () -> Unit = {}): List<ChildDoc> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
-        val result = ArrayList<ChildDoc>()
-        resolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                result += readRow(treeUri, cursor) ?: continue
-            }
-        } ?: throw IOException("Cannot list the folder contents")
-        return result
+        return FolderListing.whole({ FolderListing.ask(resolver, childrenUri, PROJECTION) { readRow(treeUri, it) } }, beforeWaiting)
     }
 
     /** Fresh size / modification time of one document, e.g. after it has been rewritten. */

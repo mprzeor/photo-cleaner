@@ -3,6 +3,7 @@ package pl.przeor.photocleaner.data.media
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import pl.przeor.photocleaner.di.FolderListing
 
 /** One image file found inside the selected folder. */
 class ImageEntry(
@@ -18,8 +19,12 @@ class ImageEntry(
 /**
  * Walks a folder chosen with ACTION_OPEN_DOCUMENT_TREE using DocumentsContract directly
  * (one query per directory) – far faster than DocumentFile.listFiles() on large trees.
+ * A directory is taken whole or left out: one that a provider is still loading is waited for
+ * (see [FolderListing]), and one that cannot be listed is skipped.
  */
 class FolderScanner(private val resolver: ContentResolver) {
+
+    private class Child(val documentId: String, val name: String, val mime: String, val size: Long, val lastModified: Long)
 
     fun listImages(treeUri: Uri, recursive: Boolean): List<ImageEntry> {
         val authority = treeUri.authority ?: "unknown"
@@ -39,39 +44,42 @@ class FolderScanner(private val resolver: ContentResolver) {
         while (pending.isNotEmpty()) {
             val dirId = pending.removeLast()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId)
-            val cursor = try {
-                resolver.query(childrenUri, projection, null, null, null)
-            } catch (e: Exception) {
-                null
-            } ?: continue
-
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    val docId = c.getString(0) ?: continue
-                    val name = c.getString(1) ?: continue
-                    val mime = c.getString(2) ?: ""
-                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        // Skip hidden folders such as .thumbnails / .trashed
-                        if (recursive && !name.startsWith(".")) pending.add(docId)
-                        continue
+            val children = try {
+                FolderListing.whole({
+                    FolderListing.ask(resolver, childrenUri, projection) { c ->
+                        val docId = c.getString(0)
+                        val name = c.getString(1)
+                        if (docId == null || name == null) {
+                            null
+                        } else {
+                            Child(docId, name, c.getString(2) ?: "", if (c.isNull(3)) 0L else c.getLong(3), if (c.isNull(4)) 0L else c.getLong(4))
+                        }
                     }
-                    if (!mime.startsWith("image/")) continue
-                    // Skip hidden files: the system Trash keeps photos in place,
-                    // renamed to ".trashed-<id>-<name>", so they must not be re-listed.
-                    if (name.startsWith(".")) continue
-                    val size = if (c.isNull(3)) 0L else c.getLong(3)
-                    val lastModified = if (c.isNull(4)) 0L else c.getLong(4)
-                    result.add(
-                        ImageEntry(
-                            key = "$authority|$docId",
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
-                            name = name,
-                            size = size,
-                            lastModified = lastModified,
-                            mimeType = mime,
-                        )
-                    )
+                })
+            } catch (e: Exception) {
+                continue
+            }
+
+            for (child in children) {
+                if (child.mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    // Skip hidden folders such as .thumbnails / .trashed
+                    if (recursive && !child.name.startsWith(".")) pending.add(child.documentId)
+                    continue
                 }
+                if (!child.mime.startsWith("image/")) continue
+                // Skip hidden files: the system Trash keeps photos in place,
+                // renamed to ".trashed-<id>-<name>", so they must not be re-listed.
+                if (child.name.startsWith(".")) continue
+                result.add(
+                    ImageEntry(
+                        key = "$authority|${child.documentId}",
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.documentId),
+                        name = child.name,
+                        size = child.size,
+                        lastModified = child.lastModified,
+                        mimeType = child.mime,
+                    )
+                )
             }
         }
         return result

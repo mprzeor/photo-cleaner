@@ -748,6 +748,36 @@ class PatchJournalTest {
         assertTrue(records().isEmpty())
     }
 
+    @Test
+    fun anUndoStoppedAfterItsLastByteIsDoneWhenAskedForAgain() {
+        // Every byte of the undo went in, and the process ended before that could be read back.
+        val file = FlakyTarget(written.copyOf()).apply {
+            killAt = patches.size
+            tornAfter = patches.last().new.size
+        }
+        try {
+            BytePatch.revert(file, patches, journal().applier(uri, name))
+            fail("the undo was meant to be cut short")
+        } catch (_: Killed) {
+        }
+        assertArrayEquals(original, file.data)
+        assertEquals(1, records().size)
+
+        // Before the next write to the file the journal finds the undo complete and lets it stand.
+        journal().finish(uri) { file }
+        assertArrayEquals(original, file.data)
+        assertTrue(records().isEmpty())
+
+        // The undo is asked for again: as far as the user was told, it failed. It is in the file
+        // already, which is not a file changed by someone else, and leaves nothing to write.
+        val writes = file.writes
+        BytePatch.revert(file, patches, journal().applier(uri, name))
+
+        assertArrayEquals(original, file.data)
+        assertEquals(writes, file.writes)
+        assertTrue(records().isEmpty())
+    }
+
     // ---- without a journal: a private copy ---------------------------------------------------------
 
     @Test

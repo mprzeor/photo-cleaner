@@ -103,6 +103,41 @@ class BytePatchTest {
     }
 
     @Test
+    fun anUndoThatIsAlreadyInTheFileIsDoneAndWritesNothing() {
+        val before = bytes(120)
+        val after = changed(before, 3, 60, 110)
+        val patches = patchesBetween(before, after, 0)
+        var runs = 0
+        val counting = PatchApplier { file, inverse, verify ->
+            runs++
+            PatchApplier.Direct.run(file, inverse, verify)
+        }
+
+        // Every range holds its old bytes: an earlier undo got as far as its last byte. That is
+        // not a file changed by someone else. Bytes elsewhere are nobody's business here.
+        val undone = ByteArrayTarget(changed(before, 100))
+        BytePatch.revert(undone, patches, counting)
+        assertEquals(0, runs)
+        assertArrayEquals(changed(before, 100), undone.data)
+
+        // An undo that is only partly in the file is not done: that file is somebody else's now.
+        val partly = ByteArrayTarget(changed(before, 60))
+        try {
+            BytePatch.revert(partly, patches, counting)
+            fail("A file that holds part of the write must not be patched")
+        } catch (expected: FileChangedException) {
+            assertArrayEquals(changed(before, 60), partly.data)
+        }
+        assertEquals(0, runs)
+
+        // The usual case still goes through the applier, once.
+        val written = ByteArrayTarget(after.copyOf())
+        BytePatch.revert(written, patches, counting)
+        assertEquals(1, runs)
+        assertArrayEquals(before, written.data)
+    }
+
+    @Test
     fun revertingNothingDoesNothing() {
         val target = ByteArrayTarget(bytes(10))
         BytePatch.revert(target, emptyList())

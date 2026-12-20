@@ -1,0 +1,62 @@
+package pl.przeor.photocleaner.di
+
+import android.content.ContentResolver
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.IOException
+
+/**
+ * Lists what is in a folder: all of it, or not at all.
+ *
+ * A provider that has to fetch a folder first (a cloud drive) may answer at once with the part it
+ * has so far and say that the rest is still loading, or with an error in place of the rows. Taken
+ * for the whole folder, such an answer makes files look as if they were not there: they are
+ * missing from the scan and from every search for a similar file, and nothing says so. An answer
+ * that is still loading is therefore asked for again until it is complete, and one that comes
+ * with an error is a failure, like a folder that cannot be listed at all.
+ */
+object FolderListing {
+    /** How long to wait between two questions about a folder that is still loading. */
+    const val RETRY_MS = 500L
+
+    /** How long a folder may go on loading before listing it counts as failed. */
+    const val MAX_WAIT_MS = 30_000L
+
+    /** One answer of a provider: the [rows] it has, whether more are still [loading], and the [error] it reports, if any. */
+    class Answer<T>(val rows: List<T>, val loading: Boolean = false, val error: String? = null)
+
+    /**
+     * The whole listing. [ask] is repeated, [RETRY_MS] apart, while its answer is still loading;
+     * rows of an answer that is not the last are dropped, the next one has them again. Throws when
+     * the provider reports an error, or is still loading after [MAX_WAIT_MS].
+     * [beforeWaiting] runs before each wait, e.g. to honour cancellation; [sleep] does the waiting.
+     */
+    fun <T> whole(ask: () -> Answer<T>, beforeWaiting: () -> Unit = {}, sleep: (Long) -> Unit = { Thread.sleep(it) }): List<T> {
+        var waited = 0L
+        while (true) {
+            val answer = ask()
+            if (answer.error != null) throw IOException("The folder could not be listed: ${answer.error}")
+            if (!answer.loading) return answer.rows
+            if (waited >= MAX_WAIT_MS) throw IOException("The folder is still loading its contents")
+            beforeWaiting()
+            sleep(RETRY_MS)
+            waited += RETRY_MS
+        }
+    }
+
+    /**
+     * What [resolver] answers when asked for the children at [childrenUri], a URI from
+     * [DocumentsContract.buildChildDocumentsUriUsingTree]; [row] reads one of them, or returns
+     * null to leave it out.
+     */
+    fun <T : Any> ask(resolver: ContentResolver, childrenUri: Uri, projection: Array<String>, row: (Cursor) -> T?): Answer<T> {
+        val cursor = resolver.query(childrenUri, projection, null, null, null) ?: throw IOException("Cannot read the folder contents")
+        return cursor.use {
+            val rows = ArrayList<T>()
+            while (it.moveToNext()) row(it)?.let(rows::add)
+            val extras = it.extras
+            Answer(rows, extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true, extras?.getString(DocumentsContract.EXTRA_ERROR))
+        }
+    }
+}
