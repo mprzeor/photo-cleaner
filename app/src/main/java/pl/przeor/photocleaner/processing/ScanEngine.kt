@@ -58,6 +58,8 @@ class ScanEngine(
     private val context: Context,
     private val dao: ImageFeatureDao,
     private val scope: CoroutineScope,
+    /** Runs before a scan reads any file; the app waits here for the start-up repairs of Geo and Timeline. */
+    private val beforeScan: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<ScanState>(ScanState.Idle)
     val state: StateFlow<ScanState> = _state.asStateFlow()
@@ -99,6 +101,7 @@ class ScanEngine(
     private suspend fun runScan(treeUri: Uri, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
         _state.value = ScanState.Running(0, 0, 0, 0, "Listing files…")
+        beforeScan()
 
         val entries = withContext(Dispatchers.IO) {
             val listed = FolderScanner(context.contentResolver).listImages(treeUri, recursive)

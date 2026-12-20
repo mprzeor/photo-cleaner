@@ -25,7 +25,7 @@ object SystemTrash {
         val args = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
         }
-        runCatching {
+        try {
             resolver.query(
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
                 arrayOf(MediaStore.MediaColumns.DATA),
@@ -41,6 +41,8 @@ object SystemTrash {
                     if (original != file) out.add("$dir/$original")
                 }
             }
+        } catch (_: Exception) {
+            // No access to the Trash listing: what was collected so far (possibly nothing) is the answer.
         }
         return out
     }

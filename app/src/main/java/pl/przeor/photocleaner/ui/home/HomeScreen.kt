@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
@@ -23,6 +24,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,16 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.processing.ScanState
 import pl.przeor.photocleaner.ui.common.folderLabel
 import pl.przeor.photocleaner.ui.common.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val folder by vm.folder.collectAsStateWithLifecycle()
     val recursive by vm.recursive.collectAsStateWithLifecycle()
@@ -60,7 +64,11 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            } catch (_: SecurityException) {
+                // The provider does not offer a lasting grant; the folder still works until the app closes.
+            }
             vm.onFolderPicked(uri)
         }
     }
@@ -79,7 +87,16 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Photo Cleaner") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.function_duplicates)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back_to_start))
+                    }
+                },
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier

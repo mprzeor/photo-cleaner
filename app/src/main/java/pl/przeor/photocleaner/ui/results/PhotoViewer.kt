@@ -44,7 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.ui.common.formatBytes
@@ -189,7 +189,9 @@ private fun ZoomablePhoto(photo: ImageFeatures, isCurrent: Boolean) {
         return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
     }
 
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+    // The first argument is where the fingers are; the photo is scaled around the middle of the
+    // screen, so it is not used.
+    val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, MAX_ZOOM)
         offset = clampOffset(offset + panChange, scale)
     }

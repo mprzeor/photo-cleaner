@@ -36,7 +36,11 @@ object ImageHasher {
         val h = bitmap.height
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return compute(pixels, w, h)
+    }
 
+    /** The same for raw ARGB pixels: [w] × [h] of them, row by row from the top. */
+    internal fun compute(pixels: IntArray, w: Int, h: Int): HashResult {
         val gray = FloatArray(w * h)
         val hist = FloatArray(HIST_BINS)
         for (i in pixels.indices) {

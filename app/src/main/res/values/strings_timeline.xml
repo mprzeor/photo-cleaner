@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Texts of the Timeline function. -->
+    <string name="pick_folder">Choose folder</string>
+    <string name="change_folder">Change folder</string>
+    <string name="rescan">Check for changes</string>
+    <string name="menu_full_rescan">Read all files again</string>
+    <string name="filter_undated">Show only files without a date</string>
+    <string name="order_newest_first">Newest first</string>
+    <string name="order_oldest_first">Oldest first</string>
+    <string name="more">More</string>
+
+    <string name="empty_title">Choose a folder with photos and videos</string>
+    <string name="empty_body">The app scans it (including subfolders), reads the capture dates from the metadata and lays the files out on a timeline.</string>
+    <string name="no_media">No photos or videos were found in this folder.</string>
+    <string name="no_undated">Every file has a date in its metadata.</string>
+
+    <string name="scanning_listing">Listing folders… files found: %1$d</string>
+    <string name="scanning_metadata">Reading new and changed files… %1$d of %2$d</string>
+    <string name="scan_failed">Scan failed: %1$s</string>
+
+    <string name="hint_drag">Long-press a thumbnail and drag it onto another day or between other files to change its capture date. Long-press and release a red-framed file in place to give it the date from its file name.</string>
+    <string name="legend_undated">red = no date in metadata</string>
+    <string name="legend_foreign">blue = not from a Samsung Galaxy</string>
+    <string name="stats">Files: %1$d · no date: %2$d · not Samsung: %3$d</string>
+
+    <string name="details_taken">Capture date</string>
+    <string name="details_zone">Time zone</string>
+    <string name="details_camera">Camera</string>
+    <string name="details_camera_unknown">Unknown maker</string>
+    <string name="details_camera_samsung_unnamed">Samsung Galaxy – model not recorded</string>
+    <string name="details_samsung_named">Samsung Galaxy – maker or model recorded in the metadata</string>
+    <string name="details_samsung_camera_data">Samsung Galaxy – Samsung Camera data in the video (%1$s)</string>
+    <string name="details_not_samsung">Not a Samsung Galaxy – blue frame</string>
+    <string name="details_unknown_maker">Maker not recorded – blue frame</string>
+    <string name="details_unknown_sef">Only Samsung Gallery data was found (%1$s): edited or saved on a Samsung phone, but the camera is not recorded</string>
+    <string name="details_unknown_android">Recorded with an Android %1$s app that stored no device name</string>
+    <string name="details_unknown_none">No camera data in the file (e.g. stripped by a messenger)</string>
+    <string name="details_sef_data">Also carries Samsung Gallery data (%1$s) – edited or saved on a Samsung phone</string>
+    <string name="details_android_version">Android %1$s</string>
+    <string name="details_software">Software: %1$s</string>
+    <string name="details_file">File</string>
+    <string name="details_file_info">%1$s · modified %2$s</string>
+    <string name="details_open">Open</string>
+    <string name="details_close">Close</string>
+    <string name="details_set_name_date">Use the date from the file name</string>
+    <string name="day_count">%1$d</string>
+    <string name="day_undated">%1$d without a date</string>
+    <string name="drop_hint">Drop on a day or next to a file</string>
+    <string name="drop_hint_name_date">Release to use the date from the file name</string>
+    <string name="name_date_missing">The file name contains no date – drag the file onto the timeline instead</string>
+    <string name="video">Video</string>
+    <string name="undated">No date in metadata</string>
+
+    <string name="dialog_title">Change the capture date?</string>
+    <string name="dialog_title_name_date">Use the date from the file name?</string>
+    <string name="dialog_new_date_from_name">New date (from the file name)</string>
+    <string name="dialog_old_date">Current date</string>
+    <string name="dialog_new_date">New date</string>
+    <string name="dialog_no_date">none in metadata</string>
+    <string name="dialog_position_from_name">Placed on the timeline by the date in its file name: %1$s</string>
+    <string name="dialog_position_from_modified">Placed on the timeline by the file modification date: %1$s</string>
+    <string name="dialog_unsupported">This format (%1$s) cannot be written. Dates can be saved to JPEG, HEIC, AVIF, PNG and WebP photos and to MP4, MOV and 3GP videos.</string>
+    <string name="dialog_time_of_day">Time of day</string>
+    <string name="dialog_time_between_zones">This video takes its time zone from the files nearest to it in time, and around this time of day two of them disagree. It will be shown as above</string>
+    <string name="dialog_hours">Hour</string>
+    <string name="dialog_minutes">Minutes</string>
+    <string name="dialog_timezone">Time zone: %1$s</string>
+    <string name="zone_from_file">from this file\'s metadata</string>
+    <string name="zone_from_neighbour">copied from the neighbouring file</string>
+    <string name="zone_inferred">borrowed from the nearest photos (the video has none)</string>
+    <string name="zone_from_device">device time zone (the file has none)</string>
+    <string name="fast_scroll">Fast scroll</string>
+    <string name="dialog_confirm">Change date</string>
+    <string name="dialog_cancel">Cancel</string>
+
+    <string name="open_failed">No app can open this file</string>
+    <string name="date_unchanged">The new date is the same as the current one</string>
+    <string name="date_changed">Date changed: %1$s</string>
+    <string name="date_changed_with_file_time">Date changed: %1$s (file modification time too)</string>
+    <string name="date_changed_no_file_time">Date changed: %1$s. The file modification time could not be set to the new date – no all-files access</string>
+    <string name="date_changed_file_time_failed">Date changed: %1$s, but the file modification time could not be set</string>
+    <string name="file_time_allowed">The file\'s modification time will also be set to the new date – Samsung Gallery dates videos by it.</string>
+    <string name="file_time_denied">Samsung Gallery dates videos by the file\'s modification time, which cannot be changed through the folder picker. Allow all-files access so it is set together with the capture date.</string>
+    <string name="file_time_grant">Allow all-files access</string>
+    <string name="menu_file_time_access">All-files access…</string>
+    <string name="date_changed_zone_not_stored">%1$s. The time zone was not saved: this file has no field that can hold it</string>
+    <string name="date_change_failed">Could not change the date: %1$s</string>
+    <string name="date_change_failed_date_shown">Could not change the date: %1$s. The date it has is shown now</string>
+    <string name="undo">Undo</string>
+    <string name="menu_undo">Undo date change: %1$s</string>
+    <string name="undo_done">Previous date restored: %1$s</string>
+    <string name="undo_file_changed">%1$s was modified after its date was changed, so the change can no longer be undone</string>
+    <string name="undo_failed">Could not undo the date change: %1$s</string>
+    <string name="recovered_finished">Finished a save that was interrupted earlier: %1$s</string>
+    <string name="recovered_pending">A save of %1$s was interrupted and could not be finished yet. It will be retried the next time the app starts</string>
+    <string name="recovered_rescued">%1$s no longer exists. The copy from its interrupted save was kept as %2$s</string>
+    <string name="recovered_reverted">A date change of %1$s was interrupted. The file was put back as it was before</string>
+    <string name="recovered_changed">A date change of %1$s was interrupted and the file has been changed since, so it was left as it is. Check its date</string>
+    <string name="recovered_replaced">A save of %1$s was interrupted and the file has been replaced with another one since, so it was left as it is. The copy from the save was kept as %2$s</string>
+    <string name="recovered_damaged">A date change was interrupted and its record is damaged, so the app cannot tell which file it was for or put it right. Check the dates of the files you changed last</string>
+    <string name="recovered_salvaged">A save of %1$s was interrupted and its record is damaged, so it could not be finished. Check that file; the copy from the save was kept as %2$s</string>
+</resources>

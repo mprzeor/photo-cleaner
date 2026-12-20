@@ -1,0 +1,68 @@
+package pl.przeor.photocleaner.di
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DocumentKeyTest {
+    private val storage = "content://com.android.externalstorage.documents"
+    private val photo = "primary%3ADCIM%2FCamera%2FIMG_0001.jpg"
+
+    private val throughDcim = "$storage/tree/primary%3ADCIM/document/$photo"
+    private val throughCamera = "$storage/tree/primary%3ADCIM%2FCamera/document/$photo"
+    private val onItsOwn = "$storage/document/$photo"
+
+    @Test
+    fun `a photo reached through two picked folders is one document`() {
+        assertNotEquals(throughDcim, throughCamera)
+        assertTrue(DocumentKey.same(throughDcim, throughCamera))
+        assertTrue(DocumentKey.same(throughCamera, onItsOwn))
+        assertEquals(DocumentKey.of(throughDcim), DocumentKey.of(onItsOwn))
+    }
+
+    @Test
+    fun `another file, or the same id at another provider, is another document`() {
+        val neighbour = "$storage/tree/primary%3ADCIM/document/primary%3ADCIM%2FCamera%2FIMG_0002.jpg"
+        val elsewhere = "content://com.example.cloud.documents/tree/primary%3ADCIM/document/$photo"
+
+        assertFalse(DocumentKey.same(throughDcim, neighbour))
+        assertFalse(DocumentKey.same(throughDcim, elsewhere))
+    }
+
+    @Test
+    fun `the picked folder itself is not the file of the same id inside another tree`() {
+        // Same last segment, but one is a folder's children listing: not a document address.
+        val children = "$storage/tree/primary%3ADCIM/document/$photo/children"
+
+        assertFalse(DocumentKey.same(throughDcim, children))
+        assertEquals(children, DocumentKey.of(children))
+    }
+
+    @Test
+    fun `how the id is escaped does not matter`() {
+        val lowerCase = "$storage/tree/primary%3aDCIM/document/primary%3aDCIM%2fCamera%2fIMG_0001.jpg"
+        val name = "$storage/document/primary%3AZdj%C4%99cia%2FWakacje%20%2B%20g%C3%B3ry.jpg"
+        val sameName = "$storage/tree/primary%3AZdj%C4%99cia/document/primary%3AZdj%c4%99cia%2FWakacje%20%2b%20g%c3%b3ry.jpg"
+
+        assertTrue(DocumentKey.same(throughDcim, lowerCase))
+        assertTrue(DocumentKey.same(name, sameName))
+        assertEquals("document:com.android.externalstorage.documents:primary:Zdjęcia/Wakacje + góry.jpg", DocumentKey.of(name))
+    }
+
+    @Test
+    fun `a stray percent sign is kept as it is`() {
+        assertEquals("document:docs:100%.jpg", DocumentKey.of("content://docs/document/100%.jpg"))
+        assertEquals("document:docs:a%zzb", DocumentKey.of("content://docs/document/a%zzb"))
+    }
+
+    @Test
+    fun `an address of any other shape stands for itself`() {
+        for (other in listOf("content://docs/photo.jpg", "content://media/external/images/media/42", "file:///sdcard/a.jpg", "uri", "", "content://", "content://docs/document/")) {
+            assertEquals(other, DocumentKey.of(other))
+            assertTrue(DocumentKey.same(other, other))
+        }
+        assertFalse(DocumentKey.same("content://docs/photo.jpg", "content://docs/other.jpg"))
+    }
+}
