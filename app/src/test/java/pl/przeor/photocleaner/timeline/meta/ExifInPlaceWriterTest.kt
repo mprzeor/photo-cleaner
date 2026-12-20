@@ -91,6 +91,31 @@ class ExifInPlaceWriterTest {
     }
 
     @Test
+    fun whetherTheZoneWentInIsToldApartFromWhetherTheDateReadsBackExactly() {
+        // With the field for it the zone is in the file, whatever zone the device is in.
+        val withField = ExifInPlaceWriter.write(ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff())), Container.JPEG, millis, tokyo, warsaw, requireExact = true)
+        assertEquals(Status.WRITTEN, withField.status)
+        assertTrue(withField.zoneStored)
+
+        // Without it a date in the device zone reads back exactly – and the file still names no zone.
+        for (container in Container.entries) {
+            val tiff = ExifSamples.tiff(exif = dateOnly)
+            val target = ByteArrayTarget(if (container == Container.JPEG) ExifSamples.jpeg(tiff) else ExifSamples.heif(tiff))
+            val exact = ExifInPlaceWriter.write(target, container, millis, warsaw, warsaw, requireExact = container == Container.JPEG)
+            assertEquals(Status.WRITTEN, exact.status)
+            assertFalse("$container", exact.zoneStored)
+            assertNull(ExifSamples.textOf(block(target.data, container), Field.OFFSET_TIME_ORIGINAL))
+        }
+
+        // And where nothing reads back exactly, or nothing was written, no zone went in either.
+        val heif = ByteArrayTarget(ExifSamples.heif(ExifSamples.tiff(exif = dateOnly)))
+        assertFalse(ExifInPlaceWriter.write(heif, Container.HEIF, millis, tokyo, warsaw, requireExact = false).zoneStored)
+        val left = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff(exif = dateOnly)))
+        assertFalse(ExifInPlaceWriter.write(left, Container.JPEG, millis, tokyo, warsaw, requireExact = true).zoneStored)
+        assertFalse(ExifInPlaceWriter.write(ByteArrayTarget(ExifSamples.jpeg(null)), Container.JPEG, millis, tokyo, warsaw, requireExact = true).zoneStored)
+    }
+
+    @Test
     fun filesWithoutUsableDateFieldsAreNotTouched() {
         val files = listOf(
             ExifSamples.jpeg(null),

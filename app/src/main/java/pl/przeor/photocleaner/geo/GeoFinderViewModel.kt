@@ -21,8 +21,7 @@ import pl.przeor.photocleaner.geo.io.MediaAccess
 import pl.przeor.photocleaner.geo.io.SafOps
 import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
-import pl.przeor.photocleaner.geo.safety.FileChangedException
-import pl.przeor.photocleaner.geo.safety.UndoLostException
+import pl.przeor.photocleaner.geo.safety.undoStillPossibleAfter
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.scan.FolderScanner
 import pl.przeor.photocleaner.geo.scan.GpsDiagnostics
@@ -281,8 +280,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                 onFailure = { e ->
                     val message = "Undo failed: ${e.message ?: e.javaClass.simpleName}"
                     // A file that was changed since cannot be put back at all, and neither can one whose
-                    // copy is gone or was used up, so the offer to undo goes away.
-                    val stillPossible = e !is FileChangedException && e !is UndoLostException
+                    // copy is gone, was used up or is damaged, so the offer to undo goes away.
+                    val stillPossible = undoStillPossibleAfter(e)
                     if (!stillPossible) undoable = null
                     _state.value = when (before) {
                         is UiState.Review -> before.copy(error = message, canUndo = stillPossible && before.canUndo)

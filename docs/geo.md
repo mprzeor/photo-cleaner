@@ -327,6 +327,15 @@ Każdy zapis jest odwracalny i sprawdzany:
    na dysku, przestaje być niedokończonym zapisem i niczego nie blokuje; trzymanych jest 20
    najnowszych).
 
+   **Plik skasowany po przerwanym zapisie.** Plik, którego nie da się otworzyć, jest z zasady
+   tylko chwilowo niedostępny – karta jest wyjęta, dostawca nie odpowiada – i jego kopia czeka
+   na następny start. Zapis jest porzucany dopiero wtedy, gdy dostawca mówi wprost, że pliku
+   nie ma, a folder, przez który plik był otwierany, odpowiada – ta sama reguła co w Timeline
+   (`timeline/io/Presence`). Kopia oryginału zdjęcia jest wtedy odkładana tak jak przy pliku
+   zastąpionym innym, bo może być jedynym całym egzemplarzem. Zapisane fragmenty filmu są
+   usuwane: bez filmu niczego już nie naprawią. Wcześniej taki zapis czekał bez końca – kopia
+   zostawała w prywatnym katalogu aplikacji, a ten sam komunikat wracał przy każdym starcie.
+
    Kopie odłożone przez wcześniejszą wersję aplikacji nie mają pieczęci ani nowej wersji
    i są przywracane jak dotąd; rozpoznaje je opis bez numeru formatu.
 
@@ -353,7 +362,8 @@ Każdy zapis jest odwracalny i sprawdzany:
    całego zdjęcia albo zmienionych części filmu). Jeśli coś go od tego czasu zmieniło – na
    przykład data ustawiona w Timeline – cofnięcie jest odrzucane, plik zostaje nietknięty,
    a przycisk znika: stare bajty nadpisałyby tę zmianę. Sprawdzana jest też pieczęć kopii:
-   z uszkodzoną kopią cofnięcie jest odrzucane, a zapis pozostaje zakończony. Kopia do Undo
+   z uszkodzoną kopią cofnięcie jest odrzucane, zapis pozostaje zakończony, a przycisk znika –
+   kolejna próba zastałaby tę samą uszkodzoną kopię (`undoStillPossibleAfter`). Kopia do Undo
    zajmuje w prywatnym katalogu miejsce na oryginał i na nową wersję zdjęcia.
    W filmie zmiana poza zapisanymi fragmentami (czyli poza atomem `moov`, na przykład w innym
    atomie dopisanym przez inny program) nie przeszkadza: cofnięcie przywraca tylko to, co
@@ -372,7 +382,7 @@ Każdy zapis jest odwracalny i sprawdzany:
    po powrocie **Undo** od razu zgłasza udane cofnięcie, bez otwierania pliku (wcześniej
    kończyło się błędem „kopia zniknęła”, a przycisk zostawał na stałe). Gdy cofnięcie nie
    może się już udać – zapis został dokończony zamiast wycofany, plik został zastąpiony innym
-   albo kopia zniknęła – komunikat to mówi, a przycisk znika.
+   albo skasowany, albo kopia zniknęła – komunikat to mówi, a przycisk znika.
 6. **Zaległe zapisy – w obie strony.** Timeline zapisuje do tych samych plików. Jeśli zostawił
    na pliku coś niedokończonego (zapis całego pliku albo przerwany zapis w miejscu), Geo
    porządkuje to przed własnym zapisem i przed cofnięciem. Tak samo Timeline, zanim zmieni

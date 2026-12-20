@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import pl.przeor.photocleaner.geo.scan.MediaTypes
 import pl.przeor.photocleaner.timeline.io.ContentDigest
+import pl.przeor.photocleaner.timeline.io.SafOps
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -156,7 +157,10 @@ object RecoveredFiles {
                     }
                 }
             }
-            val written = (resolver.openInputStream(document) ?: throw IOException("Cannot read the copy back")).use { ContentDigest.of(it) }
+            // Read back the way the bytes are stored: a folder on the phone's own storage may hand a
+            // read-only reader the photo with its position blanked, and that would never match a
+            // copy that has one – the copy just made would be deleted, and so every time.
+            val written = SafOps.digestOfStream(resolver, document)
             if (!written.contentEquals(ContentDigest.of(file))) throw IOException("The copy does not read back as it was written")
             return true
         } catch (e: Exception) {

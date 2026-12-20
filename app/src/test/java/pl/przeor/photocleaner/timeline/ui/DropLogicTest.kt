@@ -1,7 +1,9 @@
 package pl.przeor.photocleaner.timeline.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.przeor.photocleaner.timeline.model.ZoneCandidate
 import pl.przeor.photocleaner.timeline.model.ZoneInfo
@@ -219,6 +221,53 @@ class DropLogicTest {
         assertEquals("the zone the timeline shows it in after the write", zones.inferAt(landed.first), landed.second)
         assertEquals(utc(10, 4) to ZoneInfo(japan, ZoneSource.INFERRED), landed)
         assertEquals("not the time asked for, and said so", LocalDateTime.of(2024, 6, 10, 13, 0), shownAt(landed))
+    }
+
+    // ---- a drop that changes nothing -------------------------------------------------------
+
+    private fun at(month: Int, second: Int = 5): Long = LocalDateTime.of(2024, month, 10, 12, 0, second).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    private val berlin: ZoneId = ZoneId.of("Europe/Berlin")
+    private val tokyo: ZoneId = ZoneId.of("Asia/Tokyo")
+
+    @Test
+    fun theSameSecondAtTheSameOffsetLeavesTheDateAsItIs() {
+        val june = at(6)
+
+        assertTrue(leavesDateAsItIs(june, zone, june, zone))
+        assertTrue("the fraction of a second is not written", leavesDateAsItIs(june + 400, zone, june + 999, zone))
+        assertTrue("another name for the same offset", leavesDateAsItIs(june, zone, june, berlin))
+    }
+
+    @Test
+    fun theSameSecondAtAnotherOffsetIsAChange() {
+        val june = at(6)
+        val january = at(1)
+        val summerTime: ZoneId = ZoneOffset.ofHours(2)
+
+        // Beside a photo from Tokyo taken a second earlier: the same moment, seven hours on in local time.
+        assertFalse(leavesDateAsItIs(june, zone, june, tokyo))
+        // The offset that counts is the one at that moment.
+        assertTrue(leavesDateAsItIs(june, zone, june, summerTime))
+        assertFalse(leavesDateAsItIs(january, zone, january, summerTime))
+    }
+
+    @Test
+    fun anotherSecondIsAChangeAndSoIsADateForAFileThatHasNone() {
+        val june = at(6)
+
+        assertFalse(leavesDateAsItIs(june, zone, june + 1000, zone))
+        assertFalse(leavesDateAsItIs(june, zone, june - 1, zone))
+        assertFalse(leavesDateAsItIs(null, zone, june, zone))
+    }
+
+    @Test
+    fun aSecondBefore1970IsCutOffTheSameWay() {
+        assertTrue(leavesDateAsItIs(-1L, zone, -1000L, zone))
+        assertFalse(leavesDateAsItIs(-1L, zone, 0L, zone))
+        // And the other way round: whichever of the two has the fraction.
+        assertTrue(leavesDateAsItIs(-1000L, zone, -1L, zone))
+        assertFalse(leavesDateAsItIs(0L, zone, -1L, zone))
     }
 
     @Test

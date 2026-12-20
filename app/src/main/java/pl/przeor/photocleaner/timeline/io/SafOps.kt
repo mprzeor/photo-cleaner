@@ -192,6 +192,19 @@ object SafOps {
     /** SHA-256 of the document's current content; throws when not all of it could be read. */
     fun digest(resolver: ContentResolver, uri: Uri): ByteArray = readExact(resolver, uri) { ContentDigest.of(it) }
 
+    /**
+     * SHA-256 of whatever the document's stream gives, opened the way its bytes are stored (see
+     * [ExactRead]). Unlike [digest] it does not ask how large the document is, so it proves
+     * something only when held against the digest of content that is known in full – a copy the
+     * app has just written: a stream that was cut short does not add up to that.
+     */
+    fun digestOfStream(resolver: ContentResolver, uri: Uri): ByteArray =
+        openExact(resolver, uri).use {
+            val digest = FileInputStream(it.fileDescriptor).buffered().use { input -> ContentDigest.of(input) }
+            it.checkError() // as in [readExact]
+            digest
+        }
+
     /** True when the document [uri] holds exactly the bytes of [expected]. */
     fun sameContent(resolver: ContentResolver, uri: Uri, expected: File): Boolean {
         // Read the same way the content was copied: a read-only view with the position blanked

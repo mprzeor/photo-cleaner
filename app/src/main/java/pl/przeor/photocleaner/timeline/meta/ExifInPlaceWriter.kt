@@ -14,7 +14,11 @@ object ExifInPlaceWriter {
     enum class Container { JPEG, HEIF }
 
     enum class Status {
-        /** The date (and the zone, when the file has a field for it) was written exactly. */
+        /**
+         * The date was written and reads back as exactly the requested instant: the zone went in
+         * with it, or the file has no field for it and the device zone, which readers then
+         * assume, has the same offset ([Result.zoneStored] tells which).
+         */
         WRITTEN,
         /** The local time was written, but the file has no offset field, so the zone was not stored. */
         WRITTEN_WITHOUT_ZONE,
@@ -27,8 +31,11 @@ object ExifInPlaceWriter {
     /**
      * [patches] are the ranges the write changed. Empty when nothing was written, and also when the
      * file already held exactly the requested date: there is nothing to change then, nor to undo.
+     * [zoneStored] is true when the file has the field that holds the zone of the date readers
+     * use, so that the zone is in the file. A date can be [Status.WRITTEN] without: the file then
+     * names no zone, as before, and reads back as another instant where the device zone differs.
      */
-    class Result(val status: Status, val patches: List<BytePatch> = emptyList()) {
+    class Result(val status: Status, val patches: List<BytePatch> = emptyList(), val zoneStored: Boolean = false) {
         val written: Boolean get() = status == Status.WRITTEN || status == Status.WRITTEN_WITHOUT_ZONE
     }
 
@@ -66,7 +73,7 @@ object ExifInPlaceWriter {
                 if (!actual.contentEquals(patch.bytes)) throw IOException("The date fields differ from the requested date after writing")
             }
         }
-        return Result(if (plan.exact) Status.WRITTEN else Status.WRITTEN_WITHOUT_ZONE, changes)
+        return Result(if (plan.exact) Status.WRITTEN else Status.WRITTEN_WITHOUT_ZONE, changes, plan.zoneStored)
     }
 
     /** Everything that happens before the first byte is written; null when the file cannot be patched in place. */

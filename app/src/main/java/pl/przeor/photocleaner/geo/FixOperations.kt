@@ -115,6 +115,8 @@ class FixOperations(private val context: Context) {
                 SafeWriter.Restored.Outcome.DAMAGED ->
                     "A write to ${restored.name} was interrupted and the safety copy is damaged, so the file could not be put back. " +
                         "Check ${restored.name}." + restored.note
+                SafeWriter.Restored.Outcome.GONE ->
+                    "A write to ${restored.name} was interrupted, and the file has been deleted since." + restored.note
                 SafeWriter.Restored.Outcome.COMPLETED ->
                     "A write to ${restored.name} was interrupted and the safety copy of the original is damaged, so the file could not be put back. " +
                         "The write was completed instead: ${restored.name} now holds the position that was being written."

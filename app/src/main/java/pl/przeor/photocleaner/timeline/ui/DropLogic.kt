@@ -71,6 +71,21 @@ fun zoneForNameDate(zones: ZoneResolver, timelineTime: Long): ZoneInfo {
     return if (nearest.source == ZoneSource.INFERRED) nearest.copy(source = ZoneSource.NEIGHBOUR) else nearest
 }
 
+/**
+ * True when writing [newTime] in [newZone] would leave a file as it is shown now, at
+ * [currentTime] in [currentZone]: the same second, at the same offset from UTC. The same second
+ * at another offset is a change. The timeline is ordered by local time, so the file moves – and
+ * that is what dropping it beside a file from another zone asks for, when the two happen to be
+ * a second apart. A file without a date ([currentTime] is null) has nothing to stay as it is.
+ */
+fun leavesDateAsItIs(currentTime: Long?, currentZone: ZoneId, newTime: Long, newZone: ZoneId): Boolean {
+    if (currentTime == null) return false
+    val second = Math.floorDiv(newTime, 1000L)
+    if (Math.floorDiv(currentTime, 1000L) != second) return false
+    val instant = Instant.ofEpochSecond(second)
+    return currentZone.rules.getOffset(instant) == newZone.rules.getOffset(instant)
+}
+
 /** One second before/after [otherTime], depending on the list direction. */
 fun timeBeside(otherTime: Long, after: Boolean, newestFirst: Boolean): Long {
     val laterInTime = after != newestFirst

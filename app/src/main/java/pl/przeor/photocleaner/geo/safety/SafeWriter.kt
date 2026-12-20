@@ -30,6 +30,18 @@ class FileReplacedException(name: String) : IOException("$name is no longer the 
 class UndoLostException(message: String) : IOException(message)
 
 /**
+ * False when an undo that failed with [failure] can never go through any more, so that offering
+ * it again would be offering something that cannot work: the file was changed since
+ * ([FileChangedException]), what takes the write back is gone or was used up
+ * ([UndoLostException]), or the copy of the original is damaged ([DamagedBackupException]) –
+ * which is found before anything is written, and no later attempt finds it whole again. Any
+ * other failure – the storage is out, the file cannot be opened right now – may have passed by
+ * the next attempt.
+ */
+fun undoStillPossibleAfter(failure: Throwable): Boolean =
+    failure !is FileChangedException && failure !is UndoLostException && failure !is DamagedBackupException
+
+/**
  * Writes to a file in a way that can always be taken back. Before the file is touched, everything
  * needed to restore it is saved in a [BackupStore]; after the write the file is read back and
  * compared with what was meant to be written. When the write or the check fails the original is
@@ -51,10 +63,17 @@ class UndoLostException(message: String) : IOException(message)
  * a video is of use to nobody without the video, and is put in quarantine in the store
  * ([BackupStore.quarantine]). And where one of the two things kept is damaged and the other is
  * enough to make the file whole – the original, or what was being written – that is done instead.
+ *
+ * A file that cannot be opened is as a rule only out of reach – its card is out, its provider
+ * offline – and the copy waits for it. Only when [isGone] says that the file was deleted is the
+ * write given up as well: there is nothing left to put back. The copy of a photo is then set
+ * aside like that of one that was replaced, since it may be the only whole one there is; what
+ * is kept of a video is ranges of a file that is no more, and is dropped.
  */
 class SafeWriter(
     private val store: BackupStore,
     private val setAside: (name: String, copy: File) -> File? = { _, _ -> null },
+    private val isGone: (uri: String) -> Boolean = { false },
 ) {
 
     /**
@@ -157,7 +176,7 @@ class SafeWriter(
         /** The copy of the original is damaged, so the write was completed instead: the position stays in the file. */
         COMPLETED,
 
-        /** The file was replaced by another one, or nothing kept for it is whole: the write was given up, the file left alone. */
+        /** The file was replaced by another one or deleted, or nothing kept for it is whole: the write was given up, the file left alone. */
         GIVEN_UP,
     }
 
@@ -188,7 +207,7 @@ class SafeWriter(
                 throw UndoLostException("The copy of the original of $name is damaged, so the position could not be taken out again and stays in the file")
             UndoOutcome.GIVEN_UP ->
                 throw UndoLostException(
-                    "The undo of $name was cut short and could not be finished: the file was replaced with another one since, or the safety copy is damaged. Check the file",
+                    "The undo of $name was cut short and could not be finished: the file was replaced with another one or deleted since, or the safety copy is damaged. Check the file",
                 )
             null -> {
                 if (!done.entry.isArmed) throw UndoLostException("The safety copy of $name is gone, so there is nothing to undo")
@@ -278,6 +297,8 @@ class SafeWriter(
             DAMAGED,
             /** The copy of the original is damaged, what was being written is not: the write was completed. */
             COMPLETED,
+            /** The file has been deleted; the write was given up and, of a photo, the copy of the original set aside. */
+            GONE,
         }
     }
 
@@ -287,6 +308,8 @@ class SafeWriter(
      * the earlier ones wait: each copy holds the file as its own write found it, so restoring an
      * earlier one first would be undone by the later one the next time. A write whose record
      * cannot be read right now may be to any document, so every earlier write waits for it too.
+     * A write to a file that was deleted since is given up (see [isGone]); one to a file that
+     * merely cannot be opened waits for the next start.
      * Nothing is done, and nothing returned, while the store cannot be looked through at all.
      */
     fun restoreUnfinished(open: (uri: String) -> RandomAccessTarget): List<Restored> {
@@ -313,12 +336,24 @@ class SafeWriter(
                 if (!store.discard(entry)) waiting += document
                 Restored(entry.name, if (settled == Settled.PUT_BACK) Restored.Outcome.PUT_BACK else Restored.Outcome.COMPLETED)
             } catch (e: Exception) {
-                val givenUp = if (e is FileReplacedException || e is DamagedBackupException) giveUp(entry) else null
+                val unusable = e is FileReplacedException || e is DamagedBackupException
+                // Asked only now that the file would not open, or could not be settled: where it
+                // is merely out of reach today, the copy has to be there when it is back.
+                val gone = !unusable && gone(entry.target)
+                val givenUp = when {
+                    unusable -> giveUp(entry)
+                    gone -> letGo(entry)
+                    else -> null
+                }
                 if (givenUp != null) {
                     keep(entry, UndoOutcome.GIVEN_UP)
                     Restored(
                         entry.name,
-                        if (e is FileReplacedException) Restored.Outcome.REPLACED else Restored.Outcome.DAMAGED,
+                        when {
+                            gone -> Restored.Outcome.GONE
+                            e is FileReplacedException -> Restored.Outcome.REPLACED
+                            else -> Restored.Outcome.DAMAGED
+                        },
                         kept = givenUp.kept,
                         rewritten = givenUp.rewritten,
                         note = givenUp.note,
@@ -340,9 +375,12 @@ class SafeWriter(
         val whole: Boolean,
         /** Where the rewritten file went, when it is the one that is whole. */
         val rewritten: File?,
+        /** True when nothing was kept at all: what there was could be of no use to anybody any more. */
+        val dropped: Boolean = false,
     ) {
         val note: String
             get() = when {
+                dropped -> ""
                 kept == null -> " What the app had saved of the file is kept in its own storage."
                 whole -> " The copy of the original was kept as ${kept.path}."
                 else -> " What is left of the copy of the original was kept as ${kept.path}."
@@ -369,6 +407,20 @@ class SafeWriter(
         store.discard(entry)
         return GivenUp(kept, condition.data, rewritten)
     }
+
+    /**
+     * Gives up the write of [entry] to a file that was deleted. Of a photo the copies go where
+     * the user can reach them, as in [giveUp]. What is kept of a video is the ranges the write
+     * changed, which put nothing right without the video, so it is dropped. Returns null, and
+     * the entry stays an unfinished write, when that could not be done.
+     */
+    private fun letGo(entry: BackupStore.Entry): GivenUp? = when (entry.kind) {
+        BackupStore.Kind.WHOLE_FILE -> giveUp(entry)
+        BackupStore.Kind.PATCH -> if (store.discard(entry)) GivenUp(null, whole = false, rewritten = null, dropped = true) else null
+    }
+
+    /** True only when [isGone] says so: one that cannot tell right now has not said that the file is gone. */
+    private fun gone(uri: String): Boolean = runCatching { isGone(uri) }.getOrDefault(false)
 
     /**
      * The unfinished writes to the document [uri], oldest first, whichever picked folder they went

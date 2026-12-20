@@ -41,7 +41,8 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through
   (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
   longer holds what the write left in it – for example a Geo undo after Timeline changed the
-  date of the same photo.
+  date of the same photo. An undo that can never work any more – the file was changed, the
+  copy kept for it is damaged or gone – is not offered again.
 - **A repair never writes over a file it does not recognise, or from a copy it cannot trust.**
   Before a write that was cut short is completed or taken back, the app checks that its own
   copy is still what it put away (SHA-256) and that the file is still the one the write was
@@ -56,7 +57,9 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   the app tries the album again on every start, and the start screen offers to save such
   copies to a folder of your choice. A file that merely cannot be reached – its SD card is out, its provider is
   offline, the folder it was picked through does not answer – is not taken for deleted: the
-  copy waits and the repair is tried again on every start (`timeline/io/Presence.kt`).
+  copy waits and the repair is tried again on every start (`timeline/io/Presence.kt`). A file
+  its provider says was deleted is given up, in Geo as in Timeline, and the copy of a photo
+  goes to the same album.
 - **What cannot be read is not taken for empty.** A folder of unfinished writes that cannot be
   listed, or a record of one that cannot be read right now, stops every write until it can:
   the unfinished write may belong to the very file about to be written. A file whose size

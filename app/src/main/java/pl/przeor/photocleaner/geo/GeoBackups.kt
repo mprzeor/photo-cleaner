@@ -2,12 +2,14 @@ package pl.przeor.photocleaner.geo
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.di.RecoveredFiles
 import pl.przeor.photocleaner.geo.meta.RandomAccessTarget
 import pl.przeor.photocleaner.geo.meta.asRandomAccessTarget
 import pl.przeor.photocleaner.geo.safety.BackupStore
 import pl.przeor.photocleaner.geo.safety.SafeWriter
+import pl.przeor.photocleaner.timeline.io.SafOps
 import java.io.File
 import java.io.IOException
 
@@ -24,12 +26,18 @@ object GeoBackups {
 
     /**
      * The writer over [store]. A copy it cannot put back any more – the file has been replaced by
-     * another one, or the copy is damaged – goes to the shared storage (see [RecoveredFiles]),
-     * where the user reaches it.
+     * another one or deleted, or the copy is damaged – goes to the shared storage (see
+     * [RecoveredFiles]), where the user reaches it. Whether a file that will not open was deleted
+     * is judged as the Timeline part judges it ([SafOps.isGone]): only on the word of its
+     * provider, with the folder it was in there to see.
      */
     fun writer(context: Context, store: BackupStore = store(context)): SafeWriter {
         val app = context.applicationContext
-        return SafeWriter(store) { name, copy -> RecoveredFiles.keep(app, name, copy) }
+        return SafeWriter(
+            store,
+            setAside = { name, copy -> RecoveredFiles.keep(app, name, copy) },
+            isGone = { target -> SafOps.isGone(app, target.toUri()) },
+        )
     }
 
     /**

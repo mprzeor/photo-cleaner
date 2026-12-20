@@ -16,6 +16,7 @@ import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.withTarget
 import pl.przeor.photocleaner.geo.meta.RandomAccessTarget
 import pl.przeor.photocleaner.geo.meta.copyTo
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -878,7 +879,7 @@ class SafeWriterTest {
     private val recovered: File by lazy { temp.newFolder("recovered") }
 
     /** A writer that puts the copies it gives up where the user reaches them, as the app does. */
-    private val keeping by lazy { SafeWriter(store) { name, copy -> File(recovered, name).also { copy.copyTo(it) } } }
+    private val keeping by lazy { SafeWriter(store, setAside = { name, copy -> File(recovered, name).also { copy.copyTo(it) } }) }
 
     /** Of a length the write could have left the photo with, and with the content of neither version. */
     private val another = ByteArray(700_050) { (it * 3 % 247).toByte() }
@@ -1327,6 +1328,164 @@ class SafeWriterTest {
         assertEquals(emptyList<String>(), backups.list()!!.toList())
     }
 
+    // ---- a file that was deleted ----------------------------------------------------------------
+
+    /** What the provider says when it is asked whether a file is gone. */
+    private var deleted = true
+    private val asked = ArrayList<String>()
+
+    /** As [keeping], and able to ask the provider whether a file that will not open is gone. */
+    private val told by lazy {
+        SafeWriter(
+            store,
+            setAside = { name, copy -> File(recovered, name).also { copy.copyTo(it) } },
+            isGone = { uri ->
+                asked += uri
+                deleted
+            },
+        )
+    }
+
+    private fun cannotOpen(): RandomAccessTarget = throw FileNotFoundException("No such file")
+
+    @Test
+    fun `the copy of a photo that was deleted since is set aside and the write given up`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        file.delete()
+
+        val restored = told.restoreUnfinished { cannotOpen() }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.GONE, restored.outcome)
+        val kept = restored.kept!!
+        assertEquals(File(recovered, "IMG_1.jpg"), kept)
+        assertArrayEquals("the original is kept for the user", original, kept.readBytes())
+        assertEquals(" The copy of the original was kept as ${kept.path}.", restored.note)
+        assertEquals(null, restored.rewritten)
+        assertEquals(listOf(throughDcim), asked)
+        // Nothing waits for a file that will not come back, and nothing is said again at the next start.
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+        assertTrue(told.restoreUnfinished { cannotOpen() }.isEmpty())
+    }
+
+    @Test
+    fun `a photo that merely cannot be opened keeps its copy for the next start`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        deleted = false
+
+        val restored = told.restoreUnfinished { cannotOpen() }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, restored.outcome)
+        assertTrue(restored.failure is FileNotFoundException)
+        assertArrayEquals(original, theCopy().readBytes())
+        assertTrue(recovered.list()!!.isEmpty())
+        // The card is back in: the photo is put right after all.
+        assertEquals(SafeWriter.Restored.Outcome.PUT_BACK, told.restoreUnfinished { open(file) }.single().outcome)
+        assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun `a provider that cannot tell whether the file is gone has not said that it is`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val unsure = SafeWriter(
+            store,
+            setAside = { name, copy -> File(recovered, name).also { copy.copyTo(it) } },
+            isGone = { throw SecurityException("no access to the folder any more") },
+        )
+
+        val restored = unsure.restoreUnfinished { cannotOpen() }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, restored.outcome)
+        assertArrayEquals(original, theCopy().readBytes())
+        assertTrue(recovered.list()!!.isEmpty())
+    }
+
+    @Test
+    fun `whether the file is gone is asked only when it would not open`() {
+        val file = photo()
+        // It opens and is put back: nobody is asked.
+        leftUnfinished(file, throughDcim)
+        assertEquals(SafeWriter.Restored.Outcome.PUT_BACK, told.restoreUnfinished { open(file) }.single().outcome)
+        // Another file is in its place: that is what is said, whatever the provider makes of the address.
+        leftUnfinished(file, throughDcim)
+        file.writeBytes(another)
+        assertEquals(SafeWriter.Restored.Outcome.REPLACED, told.restoreUnfinished { open(file) }.single().outcome)
+
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun `the copy of a deleted photo stays in the store while there is nowhere to put it`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        file.delete()
+        val nowhere = SafeWriter(store, isGone = { true })
+
+        val today = nowhere.restoreUnfinished { cannotOpen() }.single()
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, today.outcome)
+        assertTrue(today.failure is FileNotFoundException)
+        assertArrayEquals(original, theCopy().readBytes())
+
+        assertEquals(SafeWriter.Restored.Outcome.GONE, told.restoreUnfinished { cannotOpen() }.single().outcome)
+        assertArrayEquals(original, File(recovered, "IMG_1.jpg").readBytes())
+    }
+
+    @Test
+    fun `what is kept of a deleted video is dropped, for it puts nothing right any more`() {
+        val file = photo()
+        patchLeftUnfinished(file)
+        file.delete()
+
+        val restored = told.restoreUnfinished { cannotOpen() }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.GONE, restored.outcome)
+        assertEquals(null, restored.kept)
+        assertEquals("", restored.note)
+        assertTrue(recovered.list()!!.isEmpty())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+        assertFalse(told.hasUnfinished(throughDcim))
+    }
+
+    @Test
+    fun `a deleted video that merely cannot be opened keeps what was saved of it`() {
+        val file = photo()
+        patchLeftUnfinished(file)
+        val saved = theCopy().readBytes()
+        deleted = false
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, told.restoreUnfinished { cannotOpen() }.single().outcome)
+
+        assertArrayEquals(saved, theCopy().readBytes())
+        assertTrue(quarantined().isEmpty())
+        assertTrue(told.hasUnfinished(throughDcim))
+    }
+
+    @Test
+    fun `an undo that was cut short on a file deleted since can never be finished`() {
+        val file = photo()
+        val done = withTarget(file) { told.replace(it, throughDcim, file.name) { editedCopy() } }
+        failure { withTarget(file) { told.undo(Flaky(it, budget = 300_000, heals = false), done) } }
+        file.delete()
+
+        assertEquals(SafeWriter.Restored.Outcome.GONE, told.restoreUnfinished { cannotOpen() }.single().outcome)
+
+        assertEquals(SafeWriter.UndoOutcome.GIVEN_UP, writer.undoOutcome(done))
+        assertTrue(lost { writer.undoFinished(done) }.message!!.contains("deleted"))
+    }
+
+    // ---- an undo that cannot be had --------------------------------------------------------------
+
+    @Test
+    fun `only an undo that failed in passing is offered again`() {
+        assertTrue(undoStillPossibleAfter(IOException("storage failed")))
+        assertTrue(undoStillPossibleAfter(FileNotFoundException("the card is out")))
+        assertFalse(undoStillPossibleAfter(FileChangedException("IMG_1.jpg")))
+        assertFalse(undoStillPossibleAfter(UndoLostException("the safety copy is gone")))
+        assertFalse(undoStillPossibleAfter(DamagedBackupException("IMG_1.jpg")))
+    }
+
     @Test
     fun `an undo with a damaged copy is refused and the write stays a finished one`() {
         val file = photo()
@@ -1336,6 +1495,7 @@ class SafeWriterTest {
         val error = failure { withTarget(file) { writer.undo(it, done) } }
 
         assertTrue(error is DamagedBackupException)
+        assertFalse("no later attempt finds the copy whole again", undoStillPossibleAfter(error))
         assertArrayEquals(edited, file.readBytes())
         // Had it been made to count as unfinished first, the next start would report a file that
         // "could not be put back" – and this one holds a write that went through.

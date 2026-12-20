@@ -95,7 +95,7 @@ object DateWriter {
         val undo: Undo,
     )
 
-    private class Done(val undo: Undo, val zoneStored: Boolean = true)
+    private class Done(val undo: Undo, val zoneStored: Boolean)
 
     /** Thrown before anything is written: the file has a date that the scan could not read, so nobody has seen what a write would replace. */
     class UnseenDateException(message: String) : IOException(message)
@@ -185,9 +185,12 @@ object DateWriter {
                 )
             }
             Log.d(TAG, "In-place EXIF write for ${item.name}: ${result?.status}")
-            if (result != null && result.status == Status.WRITTEN) return Done(Undo.Patches(result.patches))
+            // Exact without a zone field: the requested zone is the device's, which readers assume
+            // for such a photo. The date is right and the file still names no zone – that is said.
+            if (result != null && result.status == Status.WRITTEN) return Done(Undo.Patches(result.patches), result.zoneStored)
         }
-        return Done(ExifDateWriter.write(context, item.uri, item.name, epochMillis, zone, backup))
+        // The rewrite adds the fields the photo lacks, the one for the zone among them.
+        return Done(ExifDateWriter.write(context, item.uri, item.name, epochMillis, zone, backup), zoneStored = true)
     }
 
     /** HEIC / AVIF: in place only; the zone is stored when the file has a field for it. */
@@ -207,13 +210,10 @@ object DateWriter {
             result = copied?.result
             undo = Undo.Original(backup, copied?.written ?: ByteArray(0), copied?.original ?: ByteArray(0))
         }
-        return when (result?.status) {
-            Status.WRITTEN -> Done(undo)
-            Status.WRITTEN_WITHOUT_ZONE -> Done(undo, zoneStored = false)
-            else -> throw IOException(
-                "this photo has no capture-date field to overwrite, and adding one to HEIC or AVIF files is not supported",
-            )
+        if (result == null || !result.written) {
+            throw IOException("this photo has no capture-date field to overwrite, and adding one to HEIC or AVIF files is not supported")
         }
+        return Done(undo, result.zoneStored)
     }
 
     private fun writeMp4(context: Context, item: MediaItem, epochMillis: Long, zone: ZoneId, backup: File): Done {

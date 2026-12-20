@@ -37,6 +37,7 @@ import pl.przeor.photocleaner.timeline.scan.FolderScanner
 import pl.przeor.photocleaner.timeline.scan.ScanCacheStore
 import pl.przeor.photocleaner.timeline.scan.toCache
 import pl.przeor.photocleaner.timeline.scan.toItem
+import pl.przeor.photocleaner.timeline.ui.leavesDateAsItIs
 import pl.przeor.photocleaner.timeline.ui.zoneForNameDate
 import java.io.File
 import java.time.ZoneId
@@ -196,10 +197,10 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     /** Called when a thumbnail has been dropped on the timeline; opens the confirmation dialog. */
     fun requestDateChange(key: String, newTime: Long, zone: ZoneId, zoneSource: ZoneSource) {
-        val item = _state.value.items.firstOrNull { it.key == key } ?: return
+        val state = _state.value
+        val item = state.items.firstOrNull { it.key == key } ?: return
         val wholeSeconds = Math.floorDiv(newTime, 1000L) * 1000L
-        val current = item.takenAt
-        if (current != null && Math.floorDiv(current, 1000L) * 1000L == wholeSeconds) {
+        if (leavesDateAsItIs(item.takenAt, state.zones.zoneOf(key).zone, wholeSeconds, zone)) {
             send(app.getString(R.string.date_unchanged))
             return
         }
