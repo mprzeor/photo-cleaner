@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.geo.io.MediaAccess
 import pl.przeor.photocleaner.geo.io.SafOps
@@ -27,7 +28,7 @@ class GpsDiagnostics(private val context: Context) {
     )
 
     suspend fun run(treeUri: Uri): String = withContext(Dispatchers.IO) {
-        val media = SafOps.listTree(context.contentResolver, treeUri).files
+        val media = SafOps.listTree(context.contentResolver, treeUri) { ensureActive() }.files
             .filter { MediaTypes.isMedia(it.item.name, it.item.mime) }
             .sortedWith(compareBy({ it.folder.lowercase(Locale.ROOT) }, { it.item.name.lowercase(Locale.ROOT) }))
 

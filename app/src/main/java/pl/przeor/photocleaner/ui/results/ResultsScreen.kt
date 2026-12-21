@@ -59,6 +59,7 @@ import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.analysis.MatchSettings
 import pl.przeor.photocleaner.ui.common.formatBytes
+import pl.przeor.photocleaner.ui.common.unreadableFoldersNote
 
 /**
  * Identifies the group shown in the fullscreen viewer by its member photo keys,
@@ -88,6 +89,8 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val computing by vm.computing.collectAsStateWithLifecycle()
     val totalPhotos by vm.totalPhotos.collectAsStateWithLifecycle()
+    val unreadableFolders by vm.unreadableFolders.collectAsStateWithLifecycle()
+    val incompleteScan = unreadableFoldersNote(unreadableFolders)
 
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var viewerState by rememberSaveable(stateSaver = ViewerStateSaver) {
@@ -161,12 +164,14 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
                 .fillMaxSize(),
         ) {
             SummaryBar(groups, settings, totalPhotos, onOpenFilters = { showFilters = true })
+            incompleteScan?.let { IncompleteScanNote(it) }
             if (computing) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             if (groups.isEmpty()) {
                 if (!computing) {
                     EmptyState(
                         totalPhotos = totalPhotos,
+                        incompleteScan = incompleteScan != null,
                         onOpenFilters = { showFilters = true },
                         onBack = onBack,
                     )
@@ -264,8 +269,24 @@ private fun SummaryBar(
     }
 }
 
+/**
+ * Stays above the results for as long as they are shown, the screen the app opens by itself
+ * when a scan ends: the groups below do not cover the subfolders it speaks of.
+ */
 @Composable
-private fun EmptyState(totalPhotos: Int, onOpenFilters: () -> Unit, onBack: () -> Unit) {
+private fun IncompleteScanNote(text: String) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun EmptyState(totalPhotos: Int, incompleteScan: Boolean, onOpenFilters: () -> Unit, onBack: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -281,10 +302,15 @@ private fun EmptyState(totalPhotos: Int, onOpenFilters: () -> Unit, onBack: () -
         )
         Spacer(Modifier.height(16.dp))
         if (totalPhotos == 0) {
-            Text("No scan results yet", style = MaterialTheme.typography.titleMedium)
+            // A scan that found nothing in the folders it could read is not "no scan yet".
+            Text(
+                if (incompleteScan) "No photos in the folders that could be read" else "No scan results yet",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Go back, pick a folder and start a scan.",
+                if (incompleteScan) "Go back and scan again once the other subfolders can be opened." else "Go back, pick a folder and start a scan.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )

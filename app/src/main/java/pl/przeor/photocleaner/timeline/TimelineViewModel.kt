@@ -141,7 +141,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         prefs.edit().putString(KEY_FOLDER, uri.toString()).apply()
         forgetUndo()
         _state.update {
-            it.withItems(emptyList()).copy(folderUri = uri, folderName = SafOps.displayName(uri), error = null, pending = null)
+            it.withItems(emptyList())
+                .copy(folderUri = uri, folderName = SafOps.displayName(uri), error = null, pending = null, unreadableFolders = 0)
         }
         rescan()
     }
@@ -185,10 +186,18 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                     // nobody would take it down again, and the refresh actions would stay disabled.
                     _state.update { if (job.isActive) it.copy(scan = ScanProgress(phase, done, total)) else it }
                 }
-                val items = scanned.map { changedDuringScan[it.key] ?: it }
+                val items = scanned.items.map { changedDuringScan[it.key] ?: it }
                 changedDuringScan.clear()
                 itemsZone = zone
-                _state.update { it.withItems(items).copy(scan = null) }
+                // The confirmation dialog may be open on a file that was shown from memory while
+                // this scan ran, and that the scan did not find again.
+                var dropped: PendingChange? = null
+                _state.update {
+                    val pending = it.pending.stillListedIn(items, it.saving)
+                    dropped = it.pending.takeIf { pending == null }
+                    it.withItems(items).copy(scan = null, unreadableFolders = scanned.unreadableFolders, pending = pending)
+                }
+                dropped?.let { send(app.getString(R.string.pending_file_not_listed, it.item.name)) }
                 saveCache(uri, items)
             } catch (e: CancellationException) {
                 throw e
@@ -264,6 +273,12 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         val pending = current.pending ?: return
         val treeUri = current.folderUri ?: return
         if (current.saving) return
+        // Asked again here, where the write starts: only a file that is listed now is written to.
+        if (current.pending.stillListedIn(current.items, saving = false) == null) {
+            _state.update { it.copy(pending = null) }
+            send(app.getString(R.string.pending_file_not_listed, pending.item.name))
+            return
+        }
         val wholeSeconds = Math.floorDiv(finalTime, 1000L) * 1000L
         val token = ++undoCounter
         val backup = File(undoDir, "$token.orig")

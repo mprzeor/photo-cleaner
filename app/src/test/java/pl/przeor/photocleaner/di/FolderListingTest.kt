@@ -15,19 +15,38 @@ class FolderListingTest {
         val waits = ArrayList<Long>()
         var checks = 0
 
-        fun whole(beforeWaiting: () -> Unit = {}): List<String> = FolderListing.whole(
-            ask = { answers[minOf(asked++, answers.size - 1)] },
-            beforeWaiting = {
-                checks++
-                beforeWaiting()
+        /** Run while a question is being answered and while a wait lasts: where a scan gets cancelled. */
+        var whileAsking: () -> Unit = {}
+        var whileWaiting: () -> Unit = {}
+
+        fun whole(checkActive: () -> Unit = {}): List<String> = FolderListing.whole(
+            ask = {
+                whileAsking()
+                answers[minOf(asked++, answers.size - 1)]
             },
-            sleep = { waits += it },
+            checkActive = {
+                checks++
+                checkActive()
+            },
+            sleep = {
+                waits += it
+                whileWaiting()
+            },
         )
     }
 
     private fun loading(vararg rows: String) = Answer(rows.toList(), loading = true)
 
     private fun complete(vararg rows: String) = Answer(rows.toList())
+
+    /** A scan that can be cancelled from outside, as a coroutine job is. */
+    private class Scan {
+        var cancelled = false
+
+        fun checkActive() {
+            if (cancelled) throw CancellationException("the scan was cancelled")
+        }
+    }
 
     @Test
     fun aCompleteAnswerIsTakenAtOnce() {
@@ -36,7 +55,7 @@ class FolderListingTest {
         assertEquals(listOf("a.jpg", "b.jpg"), provider.whole())
         assertEquals(1, provider.asked)
         assertTrue(provider.waits.isEmpty())
-        assertEquals(0, provider.checks)
+        assertEquals("cancellation is looked at before the question, and not again", 1, provider.checks)
 
         assertEquals(emptyList<String>(), Provider(complete()).whole()) // an empty folder is a whole folder
     }
@@ -49,7 +68,7 @@ class FolderListingTest {
         assertEquals("the rows of the answers before the last are not listed twice", listOf("a.jpg", "b.jpg", "c.jpg"), provider.whole())
         assertEquals(3, provider.asked)
         assertEquals(listOf(FolderListing.RETRY_MS, FolderListing.RETRY_MS), provider.waits)
-        assertEquals("cancellation is looked at before each wait", 2, provider.checks)
+        assertEquals("cancellation is looked at before each question and before each wait", 3 + 2, provider.checks)
     }
 
     @Test
@@ -100,15 +119,54 @@ class FolderListingTest {
     }
 
     @Test
-    fun aCancelledScanStopsWaiting() {
+    fun aScanThatIsAlreadyCancelledAsksNothing() {
+        val provider = Provider(complete("a.jpg"))
+        val scan = Scan().apply { cancelled = true }
+
+        assertCancelled { provider.whole(scan::checkActive) }
+        assertEquals("the provider was asked although the scan was cancelled", 0, provider.asked)
+    }
+
+    @Test
+    fun aScanCancelledWhileTheFolderIsAskedForDoesNotWait() {
         val provider = Provider(loading("a.jpg"))
+        val scan = Scan()
+        provider.whileAsking = { scan.cancelled = true }
+
+        assertCancelled { provider.whole(scan::checkActive) }
+        assertEquals(1, provider.asked)
+        assertTrue("nothing is waited for once the scan is cancelled", provider.waits.isEmpty())
+    }
+
+    @Test
+    fun aScanCancelledDuringAWaitDoesNotAskAgain() {
+        // The next question could keep a slow provider busy for as long as it likes, and the
+        // screen on "Listing files…" with it.
+        val provider = Provider(loading("a.jpg"))
+        val scan = Scan()
+        provider.whileWaiting = { scan.cancelled = true }
+
+        assertCancelled { provider.whole(scan::checkActive) }
+        assertEquals(listOf(FolderListing.RETRY_MS), provider.waits)
+        assertEquals("the provider was asked again after the scan was cancelled", 1, provider.asked)
+    }
+
+    @Test
+    fun aCompleteAnswerIsTakenEvenWhenTheScanWasCancelledMeanwhile() {
+        // The caller looks before it goes on to the next folder; the rows that are here are whole.
+        val provider = Provider(complete("a.jpg"))
+        val scan = Scan()
+        provider.whileAsking = { scan.cancelled = true }
+
+        assertEquals(listOf("a.jpg"), provider.whole(scan::checkActive))
+    }
+
+    private fun assertCancelled(listing: () -> Unit) {
         try {
-            provider.whole(beforeWaiting = { throw CancellationException("the scan was cancelled") })
+            listing()
             fail("the listing went on after the scan was cancelled")
         } catch (e: CancellationException) {
             assertEquals("the scan was cancelled", e.message)
         }
-        assertEquals(1, provider.asked)
-        assertTrue("nothing is waited for once the scan is cancelled", provider.waits.isEmpty())
     }
 }

@@ -35,7 +35,8 @@ object SafOps {
     /**
      * Every file under the picked folder, subfolders included, each with its folder relative to the
      * picked one (see [TreeWalker] for what is skipped). [onFolder] runs before each folder is
-     * listed, and before each wait for one that is still loading.
+     * listed, and before each question and each wait while one is still loading; it stops the
+     * listing by throwing, e.g. to honour cancellation.
      */
     fun listTree(resolver: ContentResolver, treeUri: Uri, onFolder: () -> Unit = {}): TreeWalker.Listing<ChildDoc> =
         TreeWalker.walk(
@@ -58,9 +59,9 @@ object SafOps {
 
     /**
      * Direct children of the folder [parentDocumentUri], all of them (see [FolderListing]).
-     * [beforeWaiting] runs before each wait for a folder that is still loading.
+     * [checkActive] runs before each question and each wait while the folder is still loading.
      */
-    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentUri: Uri, beforeWaiting: () -> Unit = {}): List<ChildDoc> {
+    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentUri: Uri, checkActive: () -> Unit = {}): List<ChildDoc> {
         val parentId = DocumentsContract.getDocumentId(parentDocumentUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
         val projection = arrayOf(
@@ -88,6 +89,6 @@ object SafOps {
                 }
             }
         }
-        return FolderListing.whole(ask, beforeWaiting)
+        return FolderListing.whole(ask, checkActive)
     }
 }

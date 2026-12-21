@@ -27,6 +27,17 @@ fun formatDuration(ms: Long): String = when {
     else -> "${ms / 60_000} min ${(ms % 60_000) / 1000} s"
 }
 
+/**
+ * What a duplicate scan says about the subfolders it could not list, or null when it listed
+ * every one: photos in them were not compared with anything, so a result without this note
+ * would pass for the whole folder.
+ */
+fun unreadableFoldersNote(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "1 subfolder could not be read, so its photos are not in this scan."
+    else -> "$count subfolders could not be read, so their photos are not in this scan."
+}
+
 /** Turns a SAF tree URI such as `primary:DCIM/Camera` into "DCIM/Camera". */
 fun folderLabel(uri: Uri): String = runCatching {
     val id = DocumentsContract.getTreeDocumentId(uri)

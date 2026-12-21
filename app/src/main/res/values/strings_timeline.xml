@@ -14,6 +14,12 @@
     <string name="empty_title">Choose a folder with photos and videos</string>
     <string name="empty_body">The app scans it (including subfolders), reads the capture dates from the metadata and lays the files out on a timeline.</string>
     <string name="no_media">No photos or videos were found in this folder.</string>
+    <string name="no_media_readable">No photos or videos were found in the folders that could be read.</string>
+    <plurals name="unreadable_folders">
+        <item quantity="one">%d subfolder could not be read, so its files are not on this timeline.</item>
+        <item quantity="other">%d subfolders could not be read, so their files are not on this timeline.</item>
+    </plurals>
+    <string name="pending_file_not_listed">%1$s is no longer listed in this folder, so its date was not changed</string>
     <string name="no_undated">Every file has a date in its metadata.</string>
 
     <string name="scanning_listing">Listing folders… files found: %1$d</string>

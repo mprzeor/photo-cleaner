@@ -47,11 +47,12 @@ object SafOps {
 
     /**
      * Direct children of the document [parentDocumentId] inside the tree [treeUri], all of them
-     * (see [FolderListing]). [beforeWaiting] runs before each wait for a folder that is still loading.
+     * (see [FolderListing]). [checkActive] runs before each question and each wait while the
+     * folder is still loading.
      */
-    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentId: String, beforeWaiting: () -> Unit = {}): List<ChildDoc> {
+    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentId: String, checkActive: () -> Unit = {}): List<ChildDoc> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
-        return FolderListing.whole({ FolderListing.ask(resolver, childrenUri, PROJECTION) { readRow(treeUri, it) } }, beforeWaiting)
+        return FolderListing.whole({ FolderListing.ask(resolver, childrenUri, PROJECTION) { readRow(treeUri, it) } }, checkActive)
     }
 
     /** Fresh size / modification time of one document, e.g. after it has been rewritten. */

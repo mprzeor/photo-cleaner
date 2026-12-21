@@ -66,7 +66,11 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   provider is still loading (a cloud drive answers at once with the part it has so far) is
   asked for again until the listing is complete; one that is not after 30 seconds, or comes
   with an error, counts as a folder that cannot be listed, not as one with fewer files
-  (`di/FolderListing.kt`). A file whose size
+  (`di/FolderListing.kt`). When that folder is the picked one, the scan fails. When it is a
+  subfolder, the scan goes on without it and says how many were left out, for as long as its
+  result is on screen: Geo in the summary, Timeline above the timeline, Duplicates on the scan
+  card and above the results. A scan that is cancelled stops asking and waiting: it is asked
+  whether to go on before each folder, each question to the provider and each wait. A file whose size
   its provider does not tell is not written to. A file whose metadata could not be read when
   the folder was scanned only looks like one without a date or position: Geo leaves it out,
   and Timeline reads it again before a write and writes only when it then turns out to have
@@ -222,11 +226,13 @@ app/src/main/java/pl/przeor/photocleaner/
 - Pick a folder with the system picker (Storage Access Framework – no storage permission needed).
 - "Include subfolders" toggle.
 - **Start scan** → progress card with percentage, `done / total`, current file name, cache hits and unreadable files, Cancel button.
+- A picked folder that cannot be listed ends the scan with an error. Subfolders that cannot be listed are left out, and the finished scan says how many: their photos were not compared with anything.
 - Cache size + "Clear cache".
 - When the scan finishes the app jumps to the results screen automatically.
 
 **Duplicates**
 - Summary bar: number of groups, photos involved, reclaimable bytes, and chips showing the active matching rules.
+- Below it, for as long as the results are shown, a note with the number of subfolders the scan could not read (when there were any).
 - One card per group, best photo first (highest resolution, then largest file). Thumbnails show resolution, size, date and a GPS marker.
 - Tap a photo to mark it for deletion, long‑press to open it in your gallery app.
 - "Keep best" per group, or the ✓✓ toolbar action to select all‑but‑best in every group.
@@ -284,7 +290,10 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
 
 #### Scan pipeline (`ScanEngine.runScan`)
 1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped,
-   a directory its provider is still loading is waited for).
+   a directory its provider is still loading is waited for). The picked folder failing fails the
+   scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
+   (`ScanState.Done.unreadableFolders`). Cancel is looked at before each directory, each question
+   and each wait, since the listing is blocking code.
 2. Load all cache rows, split entries into hits / misses.
 3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`.
 4. Results stream to a writer coroutine that upserts in batches of 32.

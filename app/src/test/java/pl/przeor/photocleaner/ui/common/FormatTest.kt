@@ -48,4 +48,17 @@ class FormatTest {
         assertEquals("2 min 5 s", formatDuration(125_999))
         assertEquals("61 min 1 s", formatDuration(3_661_000))
     }
+
+    @Test
+    fun `a scan that listed every subfolder has nothing to add`() {
+        assertEquals(null, unreadableFoldersNote(0))
+        assertEquals(null, unreadableFoldersNote(-1))
+    }
+
+    @Test
+    fun `a scan says how many subfolders it could not read`() {
+        assertEquals("1 subfolder could not be read, so its photos are not in this scan.", unreadableFoldersNote(1))
+        assertEquals("2 subfolders could not be read, so their photos are not in this scan.", unreadableFoldersNote(2))
+        assertEquals("17 subfolders could not be read, so their photos are not in this scan.", unreadableFoldersNote(17))
+    }
 }

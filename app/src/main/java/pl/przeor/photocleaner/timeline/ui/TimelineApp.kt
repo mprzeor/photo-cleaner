@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,9 +218,19 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+            if (state.unreadableFolders > 0) {
+                // Not a snackbar: it stays for as long as the list it is about.
+                Text(
+                    text = pluralStringResource(R.plurals.unreadable_folders, state.unreadableFolders, state.unreadableFolders),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             when {
                 state.folderUri == null -> EmptyState(onPick = { picker.launch(null) })
-                state.items.isEmpty() && state.scan == null && state.error == null -> CenteredMessage(stringResource(R.string.no_media))
+                state.items.isEmpty() && state.scan == null && state.error == null ->
+                    CenteredMessage(stringResource(if (state.unreadableFolders > 0) R.string.no_media_readable else R.string.no_media))
                 state.items.isEmpty() -> Unit
                 else -> {
                     HintBar(total = state.items.size, undated = undatedCount, foreign = foreignCount)

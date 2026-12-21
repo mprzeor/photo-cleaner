@@ -32,6 +32,12 @@ class FolderScanner(private val context: Context) {
     enum class Phase { LISTING, METADATA }
 
     /**
+     * What a scan found. [unreadableFolders] is the number of subfolders that could not be listed:
+     * their files are not among [items], and whoever shows the list has to say so.
+     */
+    class Result(val items: List<MediaItem>, val unreadableFolders: Int)
+
+    /**
      * [known] is what earlier scans learned, by document id; pass an empty map to read every file.
      * In the [Phase.METADATA] progress, `total` counts only the files that have to be read.
      */
@@ -39,7 +45,7 @@ class FolderScanner(private val context: Context) {
         treeUri: Uri,
         known: Map<String, CachedFile>,
         onProgress: (phase: Phase, done: Int, total: Int) -> Unit,
-    ): List<MediaItem> =
+    ): Result =
         withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -95,7 +101,7 @@ class FolderScanner(private val context: Context) {
                 }
                 toRead.forEachIndexed { n, index -> items[index] = read[n] }
             }
-            items.map { it!! }
+            Result(items.map { it!! }, listing.unreadable)
         }
 
     /**

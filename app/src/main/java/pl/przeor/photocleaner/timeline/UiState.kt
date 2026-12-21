@@ -55,4 +55,19 @@ data class UiState(
     val detailsKey: String? = null,
     /** Name of the file whose last date change can still be undone. */
     val undoName: String? = null,
+    /**
+     * Subfolders the scan behind [items] could not list. Their files are not in [items], and the
+     * screen says so for as long as this list is on it.
+     */
+    val unreadableFolders: Int = 0,
 )
+
+/**
+ * The change waiting for confirmation, once the list on screen has become [items]: none when its
+ * file is not among them. That is a file the scan could not confirm – its subfolder could not be
+ * listed, or it is gone – while the dialog was opened on what an earlier scan remembered, and a
+ * date is written only to a file that is listed now. A write that is already under way
+ * ([saving]) is left to finish.
+ */
+fun PendingChange?.stillListedIn(items: List<MediaItem>, saving: Boolean): PendingChange? =
+    this?.takeIf { pending -> saving || items.any { it.key == pending.item.key } }

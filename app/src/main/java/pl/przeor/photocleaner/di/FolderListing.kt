@@ -30,16 +30,21 @@ object FolderListing {
      * The whole listing. [ask] is repeated, [RETRY_MS] apart, while its answer is still loading;
      * rows of an answer that is not the last are dropped, the next one has them again. Throws when
      * the provider reports an error, or is still loading after [MAX_WAIT_MS].
-     * [beforeWaiting] runs before each wait, e.g. to honour cancellation; [sleep] does the waiting.
+     *
+     * [checkActive] runs before each question and before each wait, and stops the listing by
+     * throwing, e.g. to honour cancellation. Before each question too: a scan that was cancelled
+     * during a wait must not go on to ask a provider that may take its time to answer.
+     * [sleep] does the waiting.
      */
-    fun <T> whole(ask: () -> Answer<T>, beforeWaiting: () -> Unit = {}, sleep: (Long) -> Unit = { Thread.sleep(it) }): List<T> {
+    fun <T> whole(ask: () -> Answer<T>, checkActive: () -> Unit = {}, sleep: (Long) -> Unit = { Thread.sleep(it) }): List<T> {
         var waited = 0L
         while (true) {
+            checkActive()
             val answer = ask()
             if (answer.error != null) throw IOException("The folder could not be listed: ${answer.error}")
             if (!answer.loading) return answer.rows
             if (waited >= MAX_WAIT_MS) throw IOException("The folder is still loading its contents")
-            beforeWaiting()
+            checkActive()
             sleep(RETRY_MS)
             waited += RETRY_MS
         }

@@ -33,7 +33,9 @@ zmienia nazw – modyfikuje wyłącznie metadane w miejscu.
    pyta o niego ponownie, aż lista będzie kompletna, najwyżej przez 30 sekund
    (`di/FolderListing`). Katalog, który w tym czasie się nie wczytał albo którego lista przyszła
    z błędem dostawcy, liczy się jak taki, którego nie da się odczytać – a nie jak katalog
-   z mniejszą liczbą plików. Katalog albo plik, który dostawca pokazuje w dwóch miejscach,
+   z mniejszą liczbą plików. Skan przerwany przez użytkownika (i diagnostyka przerwana zmianą
+   katalogu albo nowym skanem) przestaje wtedy pytać i czekać: anulowanie jest sprawdzane przed
+   każdym katalogiem, przed każdym pytaniem do dostawcy i przed każdym czekaniem. Katalog albo plik, który dostawca pokazuje w dwóch miejscach,
    liczy się raz. Ponowny skan najpierw zwalnia wyniki poprzedniego (pliki z sygnaturami
    wyglądu), żeby dwa zbiory nie leżały w pamięci naraz. Z każdego pliku aplikacja czyta pozycję GPS oraz datę wykonania (EXIF dla zdjęć, metadane MP4 dla wideo).
    Pozycja `0, 0` jest traktowana jak jej brak. Plik, którego metadanych nie udało się odczytać

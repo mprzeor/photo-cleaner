@@ -50,6 +50,7 @@ import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.processing.ScanState
 import pl.przeor.photocleaner.ui.common.folderLabel
 import pl.przeor.photocleaner.ui.common.formatDuration
+import pl.przeor.photocleaner.ui.common.unreadableFoldersNote
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,6 +233,9 @@ private fun DoneCard(s: ScanState.Done, onShowResults: () -> Unit) {
                     if (s.failed > 0) " · ${s.failed} unreadable" else "",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            unreadableFoldersNote(s.unreadableFolders)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
             Button(onClick = onShowResults, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
