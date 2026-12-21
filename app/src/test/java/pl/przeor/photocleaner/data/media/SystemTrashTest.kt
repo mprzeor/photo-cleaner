@@ -77,6 +77,36 @@ class SystemTrashTest {
     }
 
     @Test
+    fun onlyTheDevicesOwnStorageProviderSaysWhereAFileIs() {
+        assertEquals("$root/DCIM/Camera/IMG_1.jpg", SystemTrash.pathOf("com.android.externalstorage.documents|primary:DCIM/Camera/IMG_1.jpg", root))
+        assertEquals("/storage/1A2B-3C4D/DCIM/IMG_9.jpg", SystemTrash.pathOf("com.android.externalstorage.documents|1A2B-3C4D:DCIM/IMG_9.jpg", root))
+        // Another provider's id may look the same and mean something else: a file in a cloud
+        // folder, or one of another app, is not the file at that path of the device's storage.
+        assertNull(SystemTrash.pathOf("com.example.cloud.documents|primary:DCIM/Camera/IMG_1.jpg", root))
+        assertNull(SystemTrash.pathOf("com.android.providers.media.documents|image:1234", root))
+        // Not a key at all: nothing says whose id it is.
+        assertNull(SystemTrash.pathOf("primary:DCIM/Camera/IMG_1.jpg", root))
+        assertNull(SystemTrash.pathOf("", root))
+        // The primary volume is not known, so the path of a file on it is not either.
+        assertNull(SystemTrash.pathOf("com.android.externalstorage.documents|primary:DCIM/Camera/IMG_1.jpg", null))
+    }
+
+    @Test
+    fun aFileOfAnotherProviderIsNotTakenForTheTrashedOneWithItsId() {
+        val trashed = setOf("$root/DCIM/Camera/IMG_1.jpg")
+        val elsewhere = ImageEntry(
+            key = "com.example.cloud.documents|primary:DCIM/Camera/IMG_1.jpg",
+            uri = Uri.parse("content://com.example.cloud.documents/document/primary%3ADCIM%2FCamera%2FIMG_1.jpg"),
+            name = "IMG_1.jpg",
+            size = 1L,
+            lastModified = 1L,
+            mimeType = "image/jpeg",
+        )
+
+        assertEquals(listOf(elsewhere), SystemTrash.withoutTrashed(listOf(elsewhere, image("primary:DCIM/Camera/IMG_1.jpg")), trashed, root))
+    }
+
+    @Test
     fun aDocumentIdBecomesThePathOfItsFile() {
         assertEquals("$root/DCIM/Camera/IMG_1.jpg", SystemTrash.docIdToAbsolutePath("primary:DCIM/Camera/IMG_1.jpg", root))
         assertEquals("/storage/1A2B-3C4D/DCIM/IMG_9.jpg", SystemTrash.docIdToAbsolutePath("1A2B-3C4D:DCIM/IMG_9.jpg", root))

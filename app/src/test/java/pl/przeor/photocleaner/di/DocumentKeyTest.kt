@@ -23,6 +23,30 @@ class DocumentKeyTest {
     }
 
     @Test
+    fun `a document address gives the provider and the id of the document`() {
+        for (address in listOf(throughDcim, throughCamera, onItsOwn)) {
+            val parts = DocumentKey.parts(address)!!
+            assertEquals("com.android.externalstorage.documents", parts.authority)
+            assertEquals("primary:DCIM/Camera/IMG_0001.jpg", parts.documentId)
+        }
+    }
+
+    @Test
+    fun `an address of another shape gives neither`() {
+        for (address in listOf(
+            "$storage/tree/primary%3ADCIM",
+            "$storage/tree/primary%3ADCIM/document/$photo/children",
+            "$storage/document/",
+            "content:///document/$photo",
+            "file:///storage/emulated/0/DCIM/Camera/IMG_0001.jpg",
+            "",
+        )) {
+            assertEquals(address, null, DocumentKey.parts(address))
+            assertEquals(address, DocumentKey.of(address))
+        }
+    }
+
+    @Test
     fun `another file, or the same id at another provider, is another document`() {
         val neighbour = "$storage/tree/primary%3ADCIM/document/primary%3ADCIM%2FCamera%2FIMG_0002.jpg"
         val elsewhere = "content://com.example.cloud.documents/tree/primary%3ADCIM/document/$photo"

@@ -1060,6 +1060,101 @@ class SafeWriterTest {
         assertTrue(recovered.list()!!.isEmpty())
     }
 
+    // ---- the copy of the original is not damaged but gone ------------------------------------------
+
+    @Test
+    fun `with the copy of the original gone the rewritten photo is kept for the user, not swept away`() {
+        // The photo was left half-written, and the copy that would put it back is no longer there.
+        // What the write was to leave is then the only whole photo there is.
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val halfWritten = file.readBytes()
+        assertTrue(theCopy().delete())
+        store.sweep() // as every start of the app does, and it used to take the rest of the entry
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertArrayEquals("nothing is written over the file", halfWritten, file.readBytes())
+        assertNull(restored.kept)
+        assertEquals(File(recovered, "rewritten_IMG_1.jpg"), restored.rewritten)
+        assertArrayEquals(edited, restored.rewritten!!.readBytes())
+        assertEquals(
+            " The copy of the original is gone. The file as the write was to leave it was kept as ${File(recovered, "rewritten_IMG_1.jpg").path}.",
+            restored.note,
+        )
+        assertEquals(listOf("rewritten_IMG_1.jpg"), recovered.list()!!.toList())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+        assertTrue(keeping.restoreUnfinished { open(file) }.isEmpty())
+    }
+
+    @Test
+    fun `a photo that was written out whole needs nothing done when the copy of its original is gone`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        file.writeBytes(edited)
+        assertTrue(theCopy().delete())
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.COMPLETED, restored.outcome)
+        assertArrayEquals(edited, file.readBytes())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+        assertTrue(recovered.list()!!.isEmpty())
+    }
+
+    @Test
+    fun `the rewritten photo of a lost copy stays in the store until it can be set aside`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        assertTrue(theCopy().delete())
+
+        val today = writer.restoreUnfinished { open(file) }.single() // nowhere to put it today
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, today.outcome)
+        assertTrue(today.failure is DamagedBackupException)
+        assertArrayEquals(edited, theResult().readBytes())
+        store.sweep()
+        assertArrayEquals(edited, theResult().readBytes())
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, keeping.restoreUnfinished { open(file) }.single().outcome)
+        assertArrayEquals(edited, File(recovered, "rewritten_IMG_1.jpg").readBytes())
+    }
+
+    @Test
+    fun `with the copy gone and the rewritten photo damaged there is nothing to keep, and the write is given up`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val halfWritten = file.readBytes()
+        assertTrue(theCopy().delete())
+        theResult().writeBytes(edited.copyOf(600_000))
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertArrayEquals(halfWritten, file.readBytes())
+        assertNull(restored.kept)
+        assertNull(restored.rewritten)
+        assertEquals(" The copy of the original is gone.", restored.note)
+        assertTrue(recovered.list()!!.isEmpty())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
+    @Test
+    fun `before the next write a write whose copy is gone is given up, and then stands in nobody's way`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        assertTrue(theCopy().delete())
+        assertTrue("the file may be half-written, so nothing may be written to it yet", keeping.hasUnfinished(throughCamera))
+
+        val error = failure { withTarget(file) { keeping.finishUnfinished(it, throughCamera) } }
+
+        assertTrue(error.message, error.message!!.contains("The copy of the original is gone."))
+        assertTrue(error.message, error.message!!.contains("The file as the write was to leave it was kept as ${File(recovered, "rewritten_IMG_1.jpg").path}"))
+        assertFalse(keeping.hasUnfinished(throughCamera))
+        withTarget(file) { keeping.finishUnfinished(it, throughCamera) }
+    }
+
     @Test
     fun `a new copy that has lost its seal is not taken for one of an earlier version`() {
         // Without the seal nobody can tell whether the copy is still what was put away – and it is not.
@@ -1251,6 +1346,39 @@ class SafeWriterTest {
         assertTrue(withTarget(file, patch::isAppliedTo))
         assertArrayEquals(original, file.readBytes().copyOf(700_000).also { ByteArray(40) { 0 }.copyInto(it, 100); original.copyInto(it, 100, 100, 140) })
         assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
+    @Test
+    fun `with the copy of the original ranges gone a video is completed as well`() {
+        // Gone, not damaged: the entry used to stop counting as an unfinished write, and the
+        // video stayed as the write was cut short.
+        val file = photo()
+        patchLeftUnfinished(file)
+        assertTrue(theCopy().delete())
+        store.sweep()
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.COMPLETED, restored.outcome)
+        assertTrue(withTarget(file, patch::isAppliedTo))
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
+    @Test
+    fun `with the copy gone another video in its place is left alone, and what is left is kept`() {
+        val file = photo()
+        patchLeftUnfinished(file)
+        assertTrue(theCopy().delete())
+        file.writeBytes(another)
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.REPLACED, restored.outcome)
+        assertArrayEquals(another, file.readBytes())
+        assertEquals(" What the app had saved of the file is kept in its own storage.", restored.note)
+        assertEquals(1, quarantined().size)
+        store.sweep()
+        assertEquals(listOf("held", "meta", "new", "seal"), backups.list()!!.map { it.substringAfter('.') }.sorted())
     }
 
     @Test

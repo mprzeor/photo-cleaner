@@ -17,24 +17,30 @@ object DocumentKey {
     private const val TREE = "tree"
     private const val DOCUMENT = "document"
 
+    /** A document's provider and the id the document has there. */
+    class Parts(val authority: String, val documentId: String)
+
     /**
      * What names the document behind [uri], however it was reached: its provider and its id there.
      * An address of any other shape stands for itself.
      */
-    fun of(uri: String): String {
-        if (!uri.startsWith(SCHEME)) return uri
+    fun of(uri: String): String = parts(uri)?.let { "$DOCUMENT:${it.authority}:${it.documentId}" } ?: uri
+
+    /** The provider and the id of the document behind [uri]; null for an address of any other shape. */
+    fun parts(uri: String): Parts? {
+        if (!uri.startsWith(SCHEME)) return null
         val rest = uri.substring(SCHEME.length)
         val slash = rest.indexOf('/')
-        if (slash <= 0) return uri
+        if (slash <= 0) return null
         val authority = rest.substring(0, slash)
         val segments = rest.substring(slash + 1).substringBefore('?').substringBefore('#').split('/')
         val document = when {
             segments.size == 4 && segments[0] == TREE && segments[2] == DOCUMENT -> segments[3]
             segments.size == 2 && segments[0] == DOCUMENT -> segments[1]
-            else -> return uri
+            else -> return null
         }
-        if (document.isEmpty()) return uri
-        return "$DOCUMENT:$authority:${decode(document)}"
+        if (document.isEmpty()) return null
+        return Parts(authority, decode(document))
     }
 
     /** True when [first] and [second] address the same document. */

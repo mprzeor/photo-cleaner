@@ -1,6 +1,7 @@
 package pl.przeor.photocleaner.data.media
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.provider.MediaStore
 
 /** Helpers around the system (MediaStore) Trash that gallery apps show as the bin. */
 object SystemTrash {
+    private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
 
     /**
      * Absolute paths of every image currently in the system Trash, as the files are on disk: the
@@ -68,9 +70,35 @@ object SystemTrash {
     fun withoutTrashed(images: List<ImageEntry>, trashedPaths: Set<String>, primaryRoot: String? = primaryStorageRoot()): List<ImageEntry> {
         if (trashedPaths.isEmpty()) return images
         return images.filterNot { image ->
-            val path = docIdToAbsolutePath(image.key.substringAfter('|'), primaryRoot)
+            val path = pathOf(image.key, primaryRoot)
             path != null && path in trashedPaths
         }
+    }
+
+    /**
+     * The MediaStore item of the image with [key] – what the Trash is asked to take – or null
+     * when the media library has no item at exactly that file's path. Nothing less will do for a
+     * file that is about to be moved to the Trash. An item that merely has its name and size is,
+     * among duplicates, most likely the copy in another folder. Null as well on a device that
+     * predates the Trash (Android < 11).
+     */
+    fun mediaUriOf(resolver: ContentResolver, key: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val path = pathOf(key) ?: return null
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        return resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DATA}=?", arrayOf(path), null)
+            ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+    }
+
+    /**
+     * Where on disk the file of the image with [key] is (`<authority>|<documentId>`, see
+     * [ImageEntry.key]); null when that cannot be told. Only the document ids of the device's own
+     * storage provider say where a file is: another provider's id may look the same and mean
+     * something else.
+     */
+    fun pathOf(key: String, primaryRoot: String? = primaryStorageRoot()): String? {
+        if (key.substringBefore('|', "") != EXTERNAL_STORAGE) return null
+        return docIdToAbsolutePath(key.substringAfter('|'), primaryRoot)
     }
 
     /**

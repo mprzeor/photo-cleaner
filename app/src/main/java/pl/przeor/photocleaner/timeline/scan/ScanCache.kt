@@ -35,8 +35,10 @@ data class CachedFile(
 ) {
     /**
      * True when a file listed with this [size] and [lastModified] is still the one that was read.
-     * Every write changes the modification time, so the pair is enough; a provider that reports no
-     * time (0) gives nothing to compare, and such files are always read again.
+     * Every write that changes what is kept here changes the modification time, so the pair is
+     * enough: the one write that gives a file its time back, a position written by the Geo part,
+     * changes nothing that is read for the timeline. A provider that reports no time (0) gives
+     * nothing to compare, and such files are always read again.
      */
     fun stillDescribes(size: Long, lastModified: Long, isVideo: Boolean): Boolean =
         lastModified > 0L && this.lastModified == lastModified && this.size == size && this.isVideo == isVideo

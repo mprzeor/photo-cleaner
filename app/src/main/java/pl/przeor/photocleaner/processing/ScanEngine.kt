@@ -8,7 +8,10 @@ import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.data.db.ImageFeatureDao
 import pl.przeor.photocleaner.data.db.ImageFeatureEntity
 import pl.przeor.photocleaner.data.media.FolderScanner
+import pl.przeor.photocleaner.data.media.ImageEntry
 import pl.przeor.photocleaner.data.media.SystemTrash
+import pl.przeor.photocleaner.di.DocumentKey
+import pl.przeor.photocleaner.di.MediaWrites
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +104,17 @@ class ScanEngine(
         keys.chunked(400).forEach { dao.deleteByKeys(it) }
     }
 
+    /**
+     * Called when another part of the app has written to the file at [document] and given it back
+     * the modification time it had. The row kept for it is of the file as it was, and by size and
+     * time – all a scan goes by – the two may no longer be told apart. Without the row the next
+     * scan reads the file again.
+     */
+    suspend fun forget(document: Uri) {
+        val key = cacheKeyOf(document.toString()) ?: return
+        dao.deleteByKeys(listOf(key))
+    }
+
     private suspend fun runScan(treeUri: Uri, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
         _state.value = ScanState.Running(0, 0, 0, 0, "Listing files…")
@@ -120,23 +134,13 @@ class ScanEngine(
         val entries = listing.images
 
         // Cache lookup ---------------------------------------------------------------
-        val cached = dao.getAll().associateBy { it.key }
-        val results = arrayOfNulls<ImageFeatureEntity>(entries.size)
-        val toProcess = ArrayList<Int>()
-        var cachedCount = 0
-        entries.forEachIndexed { i, e ->
-            val hit = cached[e.key]
-            if (hit != null && hit.lastModified == e.lastModified && hit.size == e.size) {
-                // Re-point to a URI that is valid for the current folder grant.
-                results[i] = hit.copy(uri = e.uri.toString())
-                cachedCount++
-            } else {
-                toProcess.add(i)
-            }
-        }
+        val known = remembered(entries, dao.getAll().associateBy { it.key })
+        val results = known.results
+        val toProcess = known.toProcess
+        val cachedCount = known.cached
 
         val done = AtomicInteger(cachedCount)
-        val failed = AtomicInteger(0)
+        val failed = AtomicInteger(known.failed)
         fun publish(current: String) {
             _state.value = ScanState.Running(entries.size, done.get(), cachedCount, failed.get(), current)
         }
@@ -172,7 +176,8 @@ class ScanEngine(
                             for (i in work) {
                                 val entry = entries[i]
                                 val entity = try {
-                                    extractor.extract(entry)
+                                    // The Geo and Timeline parts may be writing to this very file.
+                                    MediaWrites.reading { extractor.extract(entry) }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (t: Throwable) { // includes OutOfMemoryError on odd files
@@ -207,4 +212,48 @@ class ScanEngine(
     private companion object {
         const val BATCH_SIZE = 32
     }
+}
+
+/**
+ * The key ([ImageEntry.key]) a scan gives the file at the document address [document], through
+ * whichever picked folder that address goes; null when it is not the address of a document.
+ */
+internal fun cacheKeyOf(document: String): String? =
+    DocumentKey.parts(document)?.let { ImageEntry.keyOf(it.authority, it.documentId) }
+
+/** What the cache already holds for the files a scan listed (see [remembered]). */
+internal class Remembered(
+    /** One slot per listed file: its row from the cache, or null when the file has to be read. */
+    val results: Array<ImageFeatureEntity?>,
+    /** The places of the files that have to be read. */
+    val toProcess: List<Int>,
+    /** How many files are taken from the cache. */
+    val cached: Int,
+    /** How many of those could not be decoded when they were read. */
+    val failed: Int,
+)
+
+/**
+ * Looks [entries] up in [cache] (by key). A row stands for a file as long as the file has the
+ * size and modification time the row was made with. That goes for a file that could not be
+ * decoded too: it is not tried again every scan, and it still counts as one that could not be
+ * read – the scan that found it so is not the only one to say it.
+ */
+internal fun remembered(entries: List<ImageEntry>, cache: Map<String, ImageFeatureEntity>): Remembered {
+    val results = arrayOfNulls<ImageFeatureEntity>(entries.size)
+    val toProcess = ArrayList<Int>()
+    var cached = 0
+    var failed = 0
+    entries.forEachIndexed { i, e ->
+        val hit = cache[e.key]
+        if (hit != null && hit.lastModified == e.lastModified && hit.size == e.size) {
+            // Re-point to a URI that is valid for the current folder grant.
+            results[i] = hit.copy(uri = e.uri.toString())
+            cached++
+            if (hit.failed) failed++
+        } else {
+            toProcess.add(i)
+        }
+    }
+    return Remembered(results, toProcess, cached, failed)
 }

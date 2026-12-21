@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -266,14 +267,17 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             else -> return
         }
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { runCatching { operations.undo(pending.written) } }
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { operations.undo(pending.written) }.also { if (it.isSuccess) forgetInDuplicates(pending.before.uri) }
+            }
             outcome.fold(
-                onSuccess = {
+                onSuccess = { fileTime ->
                     replace(pending.before, pending.before)
                     fixedUris -= pending.before.uri
                     if (pending.manual) summary = summary.copy(manual = summary.manual - 1)
                     undoable = null
-                    lastResult = "Undone: ${pending.before.name} is as it was before"
+                    lastResult = "Undone: ${pending.before.name} is as it was before" +
+                        fileTimeNote(fileTime, ", except for its modification time, which could not be set back")
                     index = pending.index
                     showCurrent()
                 },
@@ -297,7 +301,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         val position = index
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { runCatching(block) }
+            val outcome = withContext(Dispatchers.IO) { runCatching(block).also { if (it.isSuccess) forgetInDuplicates(target.uri) } }
             outcome.fold(
                 onSuccess = { written ->
                     val gps = written.gps
@@ -309,7 +313,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                         summary = summary.copy(manual = summary.manual + 1)
                     }
                     undoable = Undoable(written, target, position, manual)
-                    lastResult = "$what: GPS ${gps.format()}"
+                    lastResult = "$what: GPS ${gps.format()}" +
+                        fileTimeNote(written.fileTime, ". The file's modification time could not be kept, so it is now the time of this write")
                     index++
                     showCurrent()
                 },
@@ -317,6 +322,21 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                     _state.value = current.copy(busy = false, error = e.message ?: e.javaClass.simpleName)
                 },
             )
+        }
+    }
+
+    /**
+     * Has the Duplicates part read the file at [uri] again the next time it scans. It keeps what
+     * it read from a file for as long as the file's size and modification time stay as they were,
+     * and a write or an undo here gives the time back and may leave the size as it was.
+     */
+    private suspend fun forgetInDuplicates(uri: Uri) {
+        try {
+            (app as PhotoCleanerApp).container.scanEngine.forget(uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot drop what the Duplicates part remembers of $uri", e)
         }
     }
 
@@ -399,6 +419,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private companion object {
+        const val TAG = "GeoFinderViewModel"
         const val KEY_FOLDER = "folder_tree_uri"
     }
 }

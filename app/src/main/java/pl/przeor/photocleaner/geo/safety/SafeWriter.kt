@@ -57,8 +57,8 @@ fun undoStillPossibleAfter(failure: Throwable): Boolean =
  *
  * When either check fails, the file is left alone and the write is given up – but nothing that
  * could still put the file right is thrown away. [setAside] is asked to keep the whole files of
- * a photo somewhere the user can reach: the copy of the original and, when that is damaged, the
- * rewritten photo, which may then be the only whole one. It returns the new location, or null
+ * a photo somewhere the user can reach: the copy of the original and, when that is damaged or
+ * gone, the rewritten photo, which may then be the only whole one. It returns the new location, or null
  * when it could not, and the entry then stays in the store for a later attempt. What is kept of
  * a video is of use to nobody without the video, and is put in quarantine in the store
  * ([BackupStore.quarantine]). And where one of the two things kept is damaged and the other is
@@ -377,10 +377,13 @@ class SafeWriter(
         val rewritten: File?,
         /** True when nothing was kept at all: what there was could be of no use to anybody any more. */
         val dropped: Boolean = false,
+        /** True when the copy of the original of a photo is no longer there at all. */
+        val lost: Boolean = false,
     ) {
         val note: String
             get() = when {
                 dropped -> ""
+                lost -> " The copy of the original is gone."
                 kept == null -> " What the app had saved of the file is kept in its own storage."
                 whole -> " The copy of the original was kept as ${kept.path}."
                 else -> " What is left of the copy of the original was kept as ${kept.path}."
@@ -390,22 +393,24 @@ class SafeWriter(
     /**
      * Gives the write of [entry] up without touching its file, and without throwing away what
      * could still put that file right. Of a photo the copy of the original goes where the user
-     * can reach it and, when that copy is damaged, so does the rewritten photo if it is whole:
-     * either may be all there is of a file that was cut short. What is kept of a video stays in
-     * the store, out of the way. Returns null, and the entry stays an unfinished write, when
-     * that could not be done.
+     * can reach it and, when that copy is damaged or gone, so does the rewritten photo if it is
+     * whole: either may be all there is of a file that was cut short. What is kept of a video
+     * stays in the store, out of the way. Returns null, and the entry stays an unfinished write,
+     * when that could not be done.
      */
     private fun giveUp(entry: BackupStore.Entry): GivenUp? {
         if (entry.kind == BackupStore.Kind.PATCH) return if (store.quarantine(entry)) GivenUp(null, whole = false, rewritten = null) else null
         val condition = runCatching { store.condition(entry) }.getOrNull() ?: return null
-        val kept = runCatching { setAside(entry.name, entry.data) }.getOrNull() ?: return null
+        // A copy that is not there cannot be kept anywhere, and never will be: that must not hold up the rest.
+        val lost = !entry.data.exists()
+        val kept = if (lost) null else runCatching { setAside(entry.name, entry.data) }.getOrNull() ?: return null
         val rewritten = if (!condition.data && condition.result) {
             runCatching { setAside(REWRITTEN + entry.name, entry.result) }.getOrNull() ?: return null
         } else {
             null
         }
         store.discard(entry)
-        return GivenUp(kept, condition.data, rewritten)
+        return GivenUp(kept, condition.data, rewritten, lost = lost)
     }
 
     /**

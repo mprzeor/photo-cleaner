@@ -200,9 +200,12 @@ Zapisywana jest **tylko pozycja GPS**. Data wykonania i pozostałe tagi pliku do
 nietknięte – także wtedy, gdy plik nie ma daty, a propozycja ją ma.
 
 * **Zdjęcia (JPEG, PNG, WebP)** – przez `androidx.exifinterface`. Gdy źródłem jest zdjęcie, tagi
-  pozycji są kopiowane dosłownie: szerokość, długość, wysokość, kierunek, prędkość, DOP i metoda
-  wyznaczenia pozycji. Znaczniki czasu GPS (`GPSDateStamp`, `GPSTimeStamp`) są celowo pomijane:
-  opisują chwilę wykonania pliku źródłowego, a żadna data pliku docelowego nie jest zmieniana.
+  pozycji są kopiowane dosłownie: szerokość, długość i wysokość, każda ze swoim oznaczeniem
+  (półkula, poziom odniesienia). Nic więcej z bloku GPS źródła nie jest przenoszone. Kierunek
+  aparatu, prędkość, DOP i metoda wyznaczenia pozycji opisują tamto jedno ujęcie, a nie miejsce,
+  więc plik docelowy zachowuje własne. Z tego samego powodu pomijane są znaczniki czasu GPS
+  (`GPSDateStamp`, `GPSTimeStamp`): opisują chwilę wykonania pliku źródłowego, a żadna data pliku
+  docelowego nie jest zmieniana.
   Gdy źródłem jest film, pozycja jest zapisywana z wartości sparsowanych. Po zapisie plik jest
   ponownie odczytywany i musi podawać dokładnie zatwierdzoną pozycję (z tolerancją ok. 10 cm,
   bo EXIF trzyma stopnie, minuty i ułamki sekund). Pozycja zatwierdzona przez użytkownika
@@ -257,8 +260,30 @@ przechowa (cztery miejsca po przecinku, bez wysokości), a nie pozycję zdjęcia
 pozycja po zaokrągleniu dałaby w filmie `0, 0`, wiersz to wyjaśnia, a **Match** jest
 wyłączony – zostaje inna propozycja albo mapa.
 
-Żadna z operacji nie przenosi ani nie zmienia nazw plików. Sam zapis zmienia natomiast systemową
-datę modyfikacji pliku – tego aplikacja nie potrafi cofnąć ani zachować.
+Żadna z operacji nie przenosi ani nie zmienia nazw plików.
+
+**Data modyfikacji pliku.** Sam zapis ustawia systemową datę modyfikacji pliku na bieżącą chwilę.
+Galerie datują według niej filmy (Galeria Samsung) i zdjęcia bez własnej daty, więc plik, który
+dostał tylko pozycję, przeskakiwałby na „dzisiaj” – także taki, któremu datę poprawił wcześniej
+Timeline. Dlatego tuż przed zapisem aplikacja odczytuje datę modyfikacji pliku
+(`FileTimes.modified`), a po zapisie – już po zamknięciu pliku – ustawia ją z powrotem
+(`FixOperations.keepModified`). Po cofnięciu plik jest bajt w bajt taki jak przed zapisem
+i dostaje tę samą datę. Wyjątkiem jest cofnięcie, które wcześniej zostało przerwane i dokończone
+bez udziału tego ekranu (na przykład przez Timeline przed jego własnym zapisem): od tego czasu
+do pliku mogło zostać zapisane coś, co ustawiło własną datę, więc aplikacja jej nie rusza.
+
+Działa to tak samo jak w Timeline: plik musi leżeć w pamięci urządzenia albo na karcie (ma
+zwykłą ścieżkę), a aplikacja musi mieć „Dostęp do wszystkich plików”, nadawany z ekranu
+Timeline. Bez tego data modyfikacji zostaje taka, jaką ustawił zapis, i nie jest to zgłaszane
+przy każdym pliku. Gdy aplikacja miała co przywrócić, a to się nie udało, wiersz wyniku to
+mówi. Daty nie przywraca zapis, który się nie powiódł i został wycofany, ani naprawa
+przerwanego zapisu przy starcie: plik jest wtedy taki jak przedtem, ale z datą tej operacji.
+
+Duplikaty rozpoznają zmieniony plik po rozmiarze i dacie modyfikacji, a zapis pozycji może
+zostawić jedno i drugie bez zmian. Po zapisie i po cofnięciu Geo kasuje więc wpis tego pliku
+w pamięci Duplikatów (`ScanEngine.forget`), a następny skan czyta plik od nowa. Inne programy,
+które poznają zmianę po dacie modyfikacji (część narzędzi do kopii zapasowych), mogą jej nie
+zauważyć.
 
 ### Zabezpieczenie zapisu i cofanie
 
@@ -364,6 +389,22 @@ Każdy zapis jest odwracalny i sprawdzany:
    zapisu usuwa przed jej znacznikiem. Gdy kopii usunąć się nie da, zostaje wszystko inne:
    znacznik (bez niego zakończony zapis wyglądałby na przerwany) i pieczęć (bez niej wpis
    wyglądałby na niesprawdzalny). Dotyczy to każdego kasowania wpisu, nie tylko sprzątania.
+   Kopia nie jest przy tym kasowana wprost: najpierw jednym krokiem wraca pod nazwę, którą
+   miała przed uzbrojeniem wpisu, potem znika pieczęć, a dopiero potem reszta. Dzięki temu
+   wpis w trakcie kasowania w żadnej chwili nie wygląda jak wpis, któremu kopia zginęła
+   (niżej) – zabicie aplikacji w tym momencie nie każe następnemu startowi porządkować
+   jeszcze raz zapisu, który już został uporządkowany.
+
+   **Kopia oryginału, która zniknęła.** Wpis, który został uzbrojony (ma pieczęć i opis),
+   a nie ma już kopii oryginału, nadal jest niedokończonym zapisem: plik mógł zostać zapisany
+   w połowie, a to, co leży obok kopii, może być jedynym, co go naprawi. Wcześniej taki wpis
+   przestawał się liczyć, a sprzątanie przy starcie kasowało resztę – także całą nową wersję
+   zdjęcia. Teraz jest traktowany jak wpis z uszkodzoną kopią: zdjęcie, które jest już
+   w całości nową wersją, zostaje; przy zdjęciu zapisanym w połowie nowa wersja jest odkładana
+   jako `rewritten_<nazwa>`, a komunikat mówi, że kopii oryginału nie ma; film jest
+   dokańczany z nowych fragmentów, o ile próbka potwierdza, że to ten film. Do czasu
+   uporządkowania do pliku nic nie jest zapisywane. Zakończony (sprawdzony) zapis, którego
+   kopia zginęła, niczego nie wymaga – traci tylko możliwość cofnięcia – i jest sprzątany.
    Gdy po wycofaniu zapisu jego kopii nie da się usunąć, kolejny zapis do tego pliku jest
    odrzucany – inaczej następny start wycofałby „niedokończony” zapis jeszcze raz, na to, co
    zostanie zapisane teraz.
@@ -410,6 +451,18 @@ Każdy zapis jest odwracalny i sprawdzany:
 7. **Jeden zapis naraz.** Każdy zapis, cofnięcie i naprawa po starcie – w Geo i w Timeline –
    odbywa się pod jedną blokadą (`di/MediaWrites`), więc zapis rozpoczęty w jednej funkcji nie
    spotka się z zapisem drugiej na tym samym pliku.
+8. **Skan nie zapamiętuje pliku odczytanego w trakcie zapisu.** Skany nie zapisują, ale
+   zapamiętują to, co odczytały: na liście na ekranie albo w pamięci na następny raz. Skan
+   Duplikatów działa w tle także wtedy, gdy na ekranie jest Geo albo Timeline, a ich skany
+   trwają po przejściu do innej funkcji. Plik czytany w chwili, gdy jest zapisywany, jest
+   w połowie stary, a w połowie nowy: może wyglądać na nieczytelny albo na plik bez pozycji
+   czy daty. Dlatego każdy odczyt pliku w skanie – metadane i sygnatura wyglądu w Geo,
+   metadane w Timeline, cechy obrazu w Duplikatach – przechodzi przez `MediaWrites.reading`.
+   Odczyt najpierw czeka na trwający zapis, potem biegnie bez blokady (skany czytają kilka
+   plików naraz i zapis nie może na nie czekać), a gdy w jego trakcie zaczął się jakikolwiek
+   zapis, wynik – także błąd – jest odrzucany i odczyt jest powtarzany. Odczyt, który dwa razy
+   trafił na zapis, za trzecim razem wykonuje się z wstrzymanymi zapisami. Liczy się każdy
+   zapis, niezależnie od pliku: zapisy są rzadkie i krótkie, a powtórzenie odczytu jest tanie.
 
 Mimo tych zabezpieczeń przed użyciem na ważnych zbiorach warto zrobić kopię zapasową katalogu:
 są one sprawdzone testami jednostkowymi z symulowaną awarią, a nie na rzeczywistych urządzeniach,
@@ -475,8 +528,8 @@ Testy jednostkowe Geo (dopasowanie nazw, wybór propozycji, przechodzenie drzewa
 sygnatury i podobieństwo wyglądu na syntetycznych obrazach, parsery, zapis GPS do MP4, zapis GPS
 do EXIF prawdziwą biblioteką `exifinterface` na plikach JPEG i PNG z
 `app/src/test/resources/exif/`, zabezpieczony zapis z symulacją awarii w połowie, uszkodzoną
-kopią oryginału albo nowej wersji, utraconą pieczęcią, podmienionym plikiem, nieczytelnym
-opisem i katalogiem kopii, kwarantanną i cofaniem,
+albo brakującą kopią oryginału, uszkodzoną nową wersją, utraconą pieczęcią, podmienionym
+plikiem, nieczytelnym opisem i katalogiem kopii, kwarantanną i cofaniem, odczyt w trakcie zapisu,
 anulowanie skanowania, układ podglądów, liczniki przeglądu, tekst podglądu zapisu) uruchamiają
 się razem z pozostałymi:
 
