@@ -92,6 +92,27 @@ object FileTimes {
     }
 
     /**
+     * The modification time [documentUri]'s file has now, or null when the app cannot tell: the
+     * document has no path, or the app may not use it – the cases in which [apply] cannot set
+     * the time either. Never throws: it is asked for on the way to a write, which goes ahead
+     * without it.
+     */
+    fun modified(context: Context, documentUri: Uri): Long? = try {
+        val file = pathFor(context, documentUri)
+        if (file == null || !hasAccess(context)) null else modifiedOf(file)
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot read the file time of $documentUri", e)
+        null
+    }
+
+    /** The modification time of [file]; null when it gives none – `lastModified` says 0 for a file that is not there or may not be read. */
+    internal fun modifiedOf(file: File): Long? = try {
+        file.lastModified().takeIf { it > 0L }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
      * True when [file] now has [epochMillis] as its modification time (file systems round it, some
      * to two seconds). False, never an exception, when the time cannot be set: the app may not, or
      * the time is one a file cannot have – `setLastModified` throws for a moment before 1970.

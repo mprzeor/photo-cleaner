@@ -57,9 +57,11 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * The last date change, kept so it can be taken back: [item] is the file right after the
-     * change, [previous] the file as it was before (an undo also restores its modification time).
+     * change, [previous] the file as the list showed it before. An undo also restores the
+     * modification time the file had right before the write ([modifiedBefore]), which is not
+     * always the one [previous] remembers from the scan.
      */
-    private class UndoRecord(val token: Long, val item: MediaItem, val undo: DateWriter.Undo, val previous: MediaItem)
+    private class UndoRecord(val token: Long, val item: MediaItem, val undo: DateWriter.Undo, val previous: MediaItem, val modifiedBefore: Long)
 
     private var lastUndo: UndoRecord? = null
     private var undoCounter = 0L
@@ -304,7 +306,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             result.fold(
                 onSuccess = { (outcome, updated) ->
                     forgetUndo()
-                    lastUndo = UndoRecord(token, updated, outcome.undo, pending.item)
+                    lastUndo = UndoRecord(token, updated, outcome.undo, pending.item, outcome.modifiedBefore)
                     _state.update { s ->
                         s.withItems(s.items.map { if (it.key == updated.key) updated else it })
                             .copy(pending = null, saving = false, undoName = updated.name)
@@ -341,9 +343,10 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Takes back the last date change: the file gets back exactly the bytes it had before, and its
-     * previous modification time. With a [token] only the change that token belongs to is undone
-     * (the snackbar action of an older change does nothing once a newer change exists).
+     * Takes back the last date change: the file gets back exactly the bytes it had before, and the
+     * modification time it had right before the change – or the user is told that this one could
+     * not be put back. With a [token] only the change that token belongs to is undone (the
+     * snackbar action of an older change does nothing once a newer change exists).
      */
     fun undoLastChange(token: Long? = null) {
         val record = lastUndo ?: return
@@ -356,24 +359,25 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     // Refuses (FileChangedException) unless the file still holds what the change left in it.
-                    DateWriter.revert(app, record.item, record.undo, record.previous.lastModified)
+                    val fileTime = DateWriter.revert(app, record.item, record.undo, record.modifiedBefore)
                     // The file is back as it was from here on, whether or not it can be read again right now.
-                    try {
+                    val restored = try {
                         scanner.reload(treeUri, record.item)
                     } catch (e: Exception) {
                         Log.w(TAG, "Cannot read ${record.item.name} again after the undo", e)
                         record.previous
                     }
+                    fileTime to restored
                 }
             }
             result.fold(
-                onSuccess = { restored ->
+                onSuccess = { (fileTime, restored) ->
                     forgetUndo()
                     _state.update { s ->
                         s.withItems(s.items.map { if (it.key == restored.key) restored else it }).copy(saving = false)
                     }
                     remember(treeUri, restored)
-                    send(app.getString(R.string.undo_done, restored.name))
+                    send(app.getString(undoneMessage(fileTime), restored.name))
                 },
                 onFailure = { e ->
                     Log.e(TAG, "Undo failed for ${record.item.name}", e)

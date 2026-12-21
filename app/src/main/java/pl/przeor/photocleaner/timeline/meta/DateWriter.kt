@@ -16,6 +16,7 @@ import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.scan.MediaTypes
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.time.ZoneId
 
 /**
@@ -44,8 +45,16 @@ object DateWriter {
 
     /** What it takes to put a file back exactly as it was before a write. */
     sealed interface Undo {
-        /** The write changed these byte ranges in place. */
-        class Patches(val patches: List<BytePatch>) : Undo
+        /**
+         * The write changed these byte ranges in place. [left] is the date and zone the file
+         * gave once the write was in it, read like any other file's; null when it could not be
+         * read then. [patches] hold only the fields the write changed – one that was right
+         * already is not among them – so they recognise the file by those alone: after a
+         * correction of nothing but the zone, by its offset fields. [left] is all of what the
+         * write left, and the undo goes ahead only while the file still says that
+         * (see [undoRefusal]).
+         */
+        class Patches(val patches: List<BytePatch>, val left: DateLeft? = null) : Undo
 
         /**
          * The write replaced the whole file; [file] is a private copy of the original, [original]
@@ -83,6 +92,29 @@ object DateWriter {
         }
     }
 
+    /**
+     * The date and zone a file gave once a write was in it ([date]), and the zone the device was
+     * set to when that was read ([device]).
+     */
+    class DateLeft(val date: MetadataReader.CaptureDate, val device: ZoneId) {
+        /**
+         * True when [now], read on a device set to [deviceNow], is what the file gave then.
+         *
+         * A photo without a zone field holds a local time and nothing else; the moment it stands
+         * for is worked out with the zone of the device. Once the device is set to another zone
+         * the same photo gives another moment, and that is not a photo that was changed: it is
+         * known by its local time. A video without a zone holds a moment, which is the same
+         * wherever the device is.
+         */
+        internal fun isGivenBy(now: MetadataReader.CaptureDate?, deviceNow: ZoneId, isVideo: Boolean): Boolean = when {
+            now == null -> false
+            isVideo || date.offset != null || now.offset != null -> now == date
+            else -> localTime(date.epochMillis, device) == localTime(now.epochMillis, deviceNow)
+        }
+
+        private fun localTime(epochMillis: Long, zone: ZoneId) = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDateTime()
+    }
+
     /** How the write went beyond "it worked". */
     class Outcome(
         /** Whether the file's modification time followed the new date. */
@@ -99,6 +131,13 @@ object DateWriter {
          */
         val zoneInFile: Boolean,
         val undo: Undo,
+        /**
+         * The modification time the file had right before the write – what [revert] puts back.
+         * Read from the file then, because the list can be behind it: something may have been
+         * written to the file since the scan. What the list has, when the app cannot read the
+         * time itself.
+         */
+        val modifiedBefore: Long,
     )
 
     private class Done(val undo: Undo, val zoneStored: Boolean, val zoneInFile: Boolean = zoneStored) {
@@ -141,6 +180,22 @@ object DateWriter {
         }
     }
 
+    /**
+     * Why a write that left [left] in [item]'s file is not taken back, given what the file says
+     * now that it was read again ([fresh], on a device set to [device]); null when it may be. It
+     * may only while the file still gives the date and zone the write left. Another date means
+     * that the file was written to since, or is another file under the same name, and putting
+     * old fields back into it would leave a date that nobody has set: the fields of this write
+     * beside those of someone else's.
+     *
+     * A file that cannot be read right now is not thereby changed: that undo can be tried again.
+     */
+    internal fun undoRefusal(item: MediaItem, left: DateLeft, fresh: MetadataReader.FileMetadata, device: ZoneId): IOException? = when {
+        !fresh.wasRead -> IOException("${item.name} cannot be read right now, so its date was left as it is")
+        left.isGivenBy(fresh.captureDate, device, item.isVideo) -> null
+        else -> FileChangedException()
+    }
+
     fun support(item: MediaItem): Support = when {
         !item.isVideo && item.mime in ExifDateWriter.WRITABLE_MIME_TYPES -> Support.EXIF
         !item.isVideo && MediaTypes.isHeif(item.name, item.mime) -> Support.HEIF
@@ -171,30 +226,60 @@ object DateWriter {
         // between.
         val fresh = MetadataReader.readMetadata(context, item.uri, item.name, item.mime, item.isVideo)
         refusal(item, fresh)?.let { throw it }
+        // Likewise the modification time: the one an undo puts back is the one the file has now.
+        val modifiedBefore = FileTimes.modified(context, item.uri) ?: item.lastModified
         val done = when (support(item)) {
             Support.EXIF -> writeExif(context, item, epochMillis, zone, backup)
             Support.HEIF -> writeHeif(context, item, epochMillis, zone, backup)
             Support.MP4 -> writeMp4(context, item, epochMillis, zone, backup)
             Support.NONE -> throw IOException("Format ${item.mime} does not support writing a date")
         }
-        Outcome(FileTimes.apply(context, item.uri, item.mime, epochMillis), done.zoneStored, done.zoneInFile, done.undo)
+        val undo = when (val made = done.undo) {
+            is Undo.Patches -> Undo.Patches(made.patches, dateLeftIn(context, item))
+            is Undo.Original -> made
+        }
+        Outcome(FileTimes.apply(context, item.uri, item.mime, epochMillis), done.zoneStored, done.zoneInFile, undo, modifiedBefore)
+    }
+
+    /**
+     * What [item]'s file gives as its date right after a write. Null when it cannot be read now:
+     * the date is in the file, and a read that fails must not turn that into a failed write. The
+     * undo then goes by the changed fields alone.
+     */
+    private fun dateLeftIn(context: Context, item: MediaItem): DateLeft? {
+        val device = ZoneId.systemDefault()
+        return MetadataReader.readMetadata(context, item.uri, item.name, item.mime, item.isVideo).captureDate?.let { DateLeft(it, device) }
     }
 
     /**
      * Takes back the write that produced [undo]: restores the bytes it changed (or the whole original
-     * file) and then the modification time the file had before (when it is known and the app may
-     * set it). Throws [FileChangedException] when the file no longer holds what that write left in it.
-     * Fields that are back as they were already – an earlier undo got as far as its last byte – are
-     * left as they are, and the undo is done.
+     * file) and then the modification time the file had before ([previousLastModified], which is
+     * [Outcome.modifiedBefore]), when it is known and the app may set it; the result says whether
+     * it could. Throws [FileChangedException] when the file no longer holds what that write left
+     * in it: the fields it changed, and the date and zone the file gave with them
+     * ([Undo.Patches.left]). Fields that are back as they were already – an earlier undo got as
+     * far as its last byte – are left as they are, and the undo is done.
      */
     fun revert(context: Context, item: MediaItem, undo: Undo, previousLastModified: Long): FileTimes.Result = MediaWrites.exclusive {
         PendingWrites.finish(context, item.uri) // as in [write]
         when (undo) {
             is Undo.Patches -> {
+                // Read before the file is opened for writing, and asked about only once the
+                // fields are found as the write left them (see [BytePatch.revert]).
+                val left = undo.left
+                val device = ZoneId.systemDefault()
+                val fresh = if (left != null) MetadataReader.readMetadata(context, item.uri, item.name, item.mime, item.isVideo) else null
+                val stillAsLeft: () -> Unit = {
+                    if (left != null && fresh != null) undoRefusal(item, left, fresh, device)?.let { refusal -> throw refusal }
+                }
                 val descriptor = openReadWrite(context, item.uri) ?: throw IOException("Cannot open the file for writing")
                 descriptor.asRandomAccessTarget().use {
                     val apply = SafePatch.applier(context, item.uri, item.name)
-                    if (support(item) == Support.MP4) Mp4DateWriter.revertCreationTime(it, undo.patches, apply) else BytePatch.revert(it, undo.patches, apply)
+                    if (support(item) == Support.MP4) {
+                        Mp4DateWriter.revertCreationTime(it, undo.patches, apply, stillAsLeft)
+                    } else {
+                        BytePatch.revert(it, undo.patches, apply, stillAsLeft)
+                    }
                 }
             }
             is Undo.Original -> {

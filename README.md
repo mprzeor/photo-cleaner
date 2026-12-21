@@ -41,7 +41,11 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through
   (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
   longer holds what the write left in it – for example a Geo undo after Timeline changed the
-  date of the same photo. An undo that can never work any more – the file was changed, the
+  date of the same photo. What the write left is more than the bytes it changed. Where Geo
+  moved a video's header to the end of the file, it includes the old header left behind as
+  free space, which the undo makes the header in use again. Where Timeline wrote a date in
+  place, it includes the whole date and zone the file gave afterwards, not only the fields
+  that changed. An undo that can never work any more – the file was changed, the
   copy kept for it is damaged or gone – is not offered again.
 - **A repair never writes over a file it does not recognise, or from a copy it cannot trust.**
   Before a write that was cut short is completed or taken back, the app checks that its own

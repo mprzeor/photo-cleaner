@@ -138,6 +138,73 @@ class BytePatchTest {
     }
 
     @Test
+    fun whatElseTheWriteLeftIsAskedAboutOnceBeforeTheUndoWrites() {
+        val before = bytes(120)
+        val after = changed(before, 3, 60, 110)
+        val patches = patchesBetween(before, after, 0)
+        val target = ByteArrayTarget(after.copyOf())
+        val seen = ArrayList<ByteArray>()
+
+        BytePatch.revert(target, patches, stillAsLeft = { seen += target.data.copyOf() })
+
+        assertEquals("asked once", 1, seen.size)
+        assertArrayEquals("asked before anything was put back", after, seen.single())
+        assertArrayEquals(before, target.data)
+    }
+
+    @Test
+    fun anUndoThatIsRefusedOverWhatElseTheWriteLeftWritesNothing() {
+        // The write changed one field and found another right already: that one is in no patch
+        // that counts. Someone has changed it since, and the two together are a date nobody set.
+        val before = bytes(64)
+        val after = changed(before, 5)
+        val foundRight = BytePatch(40, before.copyOfRange(40, 48), before.copyOfRange(40, 48))
+        val patches = patchesBetween(before, after, 0) + foundRight
+        val edited = ByteArrayTarget(changed(after, 41))
+        val snapshot = edited.data.copyOf()
+        var runs = 0
+        val counting = PatchApplier { file, inverse, verify ->
+            runs++
+            PatchApplier.Direct.run(file, inverse, verify)
+        }
+
+        try {
+            BytePatch.revert(edited, patches, counting, stillAsLeft = {
+                if (!edited.data.copyOfRange(40, 48).contentEquals(foundRight.new)) throw FileChangedException()
+            })
+            fail("The undo went ahead in a file that no longer says what the write left")
+        } catch (expected: FileChangedException) {
+            assertArrayEquals(snapshot, edited.data)
+        }
+        assertEquals(0, runs)
+    }
+
+    @Test
+    fun whatElseTheWriteLeftIsNotAskedAboutWhenThereIsNothingToPutBack() {
+        val before = bytes(120)
+        val after = changed(before, 3, 60, 110)
+        val patches = patchesBetween(before, after, 0)
+        var asked = 0
+        val count = { asked++; Unit }
+
+        // The undo is in the file already: whatever the file says now, it is done.
+        BytePatch.revert(ByteArrayTarget(before.copyOf()), patches, stillAsLeft = count)
+        // Nothing was changed by the write, so there is nothing to take back.
+        BytePatch.revert(ByteArrayTarget(after.copyOf()), emptyList(), stillAsLeft = count)
+        // The fields themselves were changed: refused before the question comes up.
+        for (other in listOf(changed(after, 110), changed(before, 60))) {
+            try {
+                BytePatch.revert(ByteArrayTarget(other), patches, stillAsLeft = count)
+                fail("A changed file must not be patched")
+            } catch (expected: FileChangedException) {
+                // as before
+            }
+        }
+
+        assertEquals(0, asked)
+    }
+
+    @Test
     fun revertingNothingDoesNothing() {
         val target = ByteArrayTarget(bytes(10))
         BytePatch.revert(target, emptyList())

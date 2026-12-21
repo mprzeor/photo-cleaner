@@ -383,9 +383,34 @@ class Mp4DateWriterTest {
         assertArrayEquals(original, target.data)
 
         var runs = 0
-        Mp4DateWriter.revertCreationTime(target, patches) { _, _, _ -> runs++ }
+        var asked = 0
+        Mp4DateWriter.revertCreationTime(target, patches, apply = { _, _, _ -> runs++ }, stillAsLeft = { asked++ })
 
         assertEquals("nothing is written to a file that is already as it was", 0, runs)
+        assertEquals("and nothing is asked about it", 0, asked)
+        assertArrayEquals(original, target.data)
+    }
+
+    @Test
+    fun theUndoOfAVideoAsksWhatElseTheWriteLeftAndWritesNothingWhenRefused() {
+        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "+0100")
+        val target = ByteArrayTarget(original.copyOf())
+        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
+        val written = target.data.copyOf()
+        var runs = 0
+
+        try {
+            Mp4DateWriter.revertCreationTime(target, patches, apply = { _, _, _ -> runs++ }, stillAsLeft = { throw FileChangedException() })
+            fail("The undo went ahead although it was refused")
+        } catch (expected: FileChangedException) {
+            assertArrayEquals(written, target.data)
+        }
+        assertEquals(0, runs)
+
+        // Not refused, it goes through, and is asked once.
+        var asked = 0
+        Mp4DateWriter.revertCreationTime(target, patches, stillAsLeft = { asked++ })
+        assertEquals(1, asked)
         assertArrayEquals(original, target.data)
     }
 

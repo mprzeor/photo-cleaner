@@ -77,13 +77,24 @@ class BytePatch(val offset: Long, val old: ByteArray, val new: ByteArray) {
          * its last byte and was stopped before that could be read back: the journal finds such a
          * write complete and lets it stand ([PatchJournal.finish]), and the undo, asked for
          * again, has nothing left to put back.
+         *
+         * The ranges tell only that the fields the write changed are as it left them. A field it
+         * found right already is in none of them, and neither is anything else that makes the
+         * file the one that was written to. [stillAsLeft] is asked about that, once the ranges
+         * are found to hold what the write left and before anything is written; it throws to
+         * refuse. It is not asked about a file in which the undo is already done.
          */
-        fun revert(target: RandomAccessTarget, patches: List<BytePatch>, apply: PatchApplier = PatchApplier.Direct) {
+        fun revert(
+            target: RandomAccessTarget,
+            patches: List<BytePatch>,
+            apply: PatchApplier = PatchApplier.Direct,
+            stillAsLeft: () -> Unit = {},
+        ) {
             // A range the write left as it was has nothing to put back and says nothing about the
             // file: it reads "not written" and "written" alike.
             val changed = patches.filterNot { it.changesNothing }
             when (stateOf(target, changed)) {
-                State.WRITTEN -> Unit
+                State.WRITTEN -> stillAsLeft()
                 State.NOT_WRITTEN -> return
                 State.PARTLY_WRITTEN, State.CHANGED -> throw FileChangedException()
             }

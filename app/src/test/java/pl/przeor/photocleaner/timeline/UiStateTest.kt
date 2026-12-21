@@ -4,6 +4,8 @@ import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.timeline.io.FileTimes
 import pl.przeor.photocleaner.timeline.meta.DateWriter
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneInfo
@@ -94,6 +96,18 @@ class UiStateTest {
     fun `a write that is under way is left to finish`() {
         assertNull(pending.staleIn(emptyList(), saving = true))
         assertNull(pending.staleIn(listOf(inTrip.copy(takenAt = null)), saving = true))
+    }
+
+    @Test
+    fun `an undo says so when the modification time could not be put back`() {
+        assertEquals(R.string.undo_done_no_file_time, undoneMessage(FileTimes.Result.NO_PERMISSION))
+        assertEquals(R.string.undo_done_file_time_failed, undoneMessage(FileTimes.Result.FAILED))
+    }
+
+    @Test
+    fun `an undo says nothing about a modification time that is back, or that the app cannot set there at all`() {
+        assertEquals(R.string.undo_done, undoneMessage(FileTimes.Result.UPDATED))
+        assertEquals(R.string.undo_done, undoneMessage(FileTimes.Result.UNSUPPORTED_LOCATION))
     }
 
     @Test

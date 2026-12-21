@@ -148,6 +148,24 @@ class Mp4GpsWriterTest {
     }
 
     @Test
+    fun `the header left behind is written whole, so that an undo saves all of it`() {
+        val (bytes, _) = moovFirst()
+        val oldMoov = topLevel(bytes).first { it.type == "moov" }
+        val header = bytes.copyOfRange(oldMoov.offset.toInt(), oldMoov.end.toInt())
+        val file = writeFile(bytes)
+
+        Mp4TestSupport.withTarget(file) { target ->
+            val patch = Mp4GpsWriter.plan(target, 52.2297, 21.0122)
+
+            val left = patch.writes.single { it.offset == oldMoov.offset }
+            assertArrayEquals(header.copyOf().also { "free".toByteArray(Charsets.ISO_8859_1).copyInto(it, 4) }, left.bytes)
+            val saved = patch.inverse(target).writes.single { it.offset == oldMoov.offset }
+            assertArrayEquals(header, saved.bytes)
+        }
+        assertArrayEquals("planning must not write", bytes, file.readBytes())
+    }
+
+    @Test
     fun `what follows the media stays at the very end of the file`() {
         val trailer = atom("uuid", ByteArray(40) { (it + 1).toByte() })
         val (bytes, chunks) = moovFirst(after = trailer)

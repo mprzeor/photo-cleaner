@@ -18,7 +18,8 @@ import java.util.Locale
  *  * `moov` before `mdat` followed by a `free` atom (ffmpeg "faststart"): the size change is absorbed by `free`.
  *  * `moov` before `mdat` otherwise: the new `moov` is placed behind the media data and the old one
  *    is turned into a `free` atom. The chunk offsets stay valid because the media data stays where
- *    it is; the file grows by the size of the old `moov` and is no longer "faststart".
+ *    it is; the file grows by the size of the old `moov` and is no longer "faststart". The old
+ *    `moov` counts as rewritten from end to end, although only its type changes (see [plan]).
  *
  * Fragmented files (`moof`) are refused in the last case: their `moov` has to precede the fragments.
  */
@@ -115,13 +116,23 @@ object Mp4GpsWriter {
         patchChunkOffsets(newMoov, insertAt, newMoov.size.toLong())
         return FilePatch(
             listOfNotNull(
-                FilePatch.Write(moov.offset + 4, "free".toByteArray(Mp4Atoms.LATIN1)),
+                FilePatch.Write(moov.offset, abandoned(oldMoov)),
                 FilePatch.Write(insertAt, newMoov),
                 tail(target, insertAt, fileSize)?.let { FilePatch.Write(insertAt + newMoov.size, it) },
             ),
             fileSize + newMoov.size,
         )
     }
+
+    /**
+     * [moov] as the `free` atom it is left behind as. Only the four bytes of its type differ, yet
+     * the write is of all of it. An undo makes these bytes the header the video is played by
+     * again, so they have to be what they were: what a write covers is what gets saved before it,
+     * put back by the undo, and held against the file before the undo starts. With the type alone
+     * in the write, whatever was done to the rest in between would come back as the header.
+     */
+    private fun abandoned(moov: ByteArray): ByteArray =
+        moov.copyOf().also { "free".toByteArray(Mp4Atoms.LATIN1).copyInto(it, destinationOffset = 4) }
 
     /** True when the header of [atom] gives its size as 0, which stands for "to the end of the file". */
     private fun runsToTheEnd(target: RandomAccessTarget, atom: Atom): Boolean =

@@ -166,13 +166,19 @@ object Mp4DateWriter {
      * file's `moov` atom. A writer without room to grow the header where it is (the Geo part adding
      * a position) appends a new header and turns the old one into a `free` atom. The old bytes are
      * then still where the patches point, but restoring them would change nothing a player reads.
+     * [stillAsLeft] is passed on to [BytePatch.revert], which says when it is asked.
      */
-    fun revertCreationTime(target: RandomAccessTarget, patches: List<BytePatch>, apply: PatchApplier = PatchApplier.Direct) {
+    fun revertCreationTime(
+        target: RandomAccessTarget,
+        patches: List<BytePatch>,
+        apply: PatchApplier = PatchApplier.Direct,
+        stillAsLeft: () -> Unit = {},
+    ) {
         val moov = Mp4Atoms.parseFile(target, 0L, target.size()).firstOrNull { it.type == "moov" }
         if (moov == null || patches.any { it.offset < moov.offset || it.offset + it.new.size > moov.end }) {
             throw FileChangedException()
         }
-        BytePatch.revert(target, patches, apply)
+        BytePatch.revert(target, patches, apply, stillAsLeft)
     }
 
     /**

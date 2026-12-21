@@ -12,6 +12,13 @@ import org.junit.rules.TemporaryFolder
 import pl.przeor.photocleaner.di.ContentSample
 import pl.przeor.photocleaner.geo.meta.ChannelTarget
 import pl.przeor.photocleaner.geo.meta.FilePatch
+import pl.przeor.photocleaner.geo.meta.Mp4GpsWriter
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.atom
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.ftyp
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.mdat
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.stco
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.topLevel
+import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.trak
 import pl.przeor.photocleaner.geo.meta.Mp4TestSupport.withTarget
 import pl.przeor.photocleaner.geo.meta.RandomAccessTarget
 import pl.przeor.photocleaner.geo.meta.copyTo
@@ -728,6 +735,46 @@ class SafeWriterTest {
         assertArrayEquals(expected, file.readBytes())
     }
 
+    // A video with its header first and no room behind it: the position goes into a new header at
+    // the end of the file, and the old one stays where it was as free space (see Mp4GpsWriter).
+
+    private fun videoWithItsHeaderFirst(): File {
+        fun header(vararg chunks: Long) = atom("moov", atom("mvhd", ByteArray(100)), trak(stco(*chunks)))
+        val media = (ftyp.size + header(0).size).toLong() + 8
+        return temp.newFile("VID_1.mp4").also { it.writeBytes(ftyp + header(media) + mdat) }
+    }
+
+    private fun positionWritten(file: File): SafeWriter.Done =
+        withTarget(file) { writer.patch(it, "uri", file.name, plan = { target -> Mp4GpsWriter.plan(target, 52.2297, 21.0122) }) }
+
+    @Test
+    fun `undo refuses a video whose old header, left behind as free space, was changed since`() {
+        val file = videoWithItsHeaderFirst()
+        val done = positionWritten(file)
+        val leftBehind = topLevel(file.readBytes()).single { it.type == "free" }
+        // Well inside it: the undo would make these bytes the header the video is played by again.
+        changeByte(file, leftBehind.offset + leftBehind.size / 2)
+        val changed = file.readBytes()
+
+        refusal { withTarget(file) { writer.undo(it, done) } }
+
+        assertArrayEquals(changed, file.readBytes())
+        assertEquals(listOf("ftyp", "free", "mdat", "moov"), topLevel(changed).map { it.type })
+        assertTrue(done.entry.isCommitted)
+    }
+
+    @Test
+    fun `undo of a video whose header was moved makes the old header the one in use again`() {
+        val file = videoWithItsHeaderFirst()
+        val before = file.readBytes()
+        val done = positionWritten(file)
+        assertEquals("+52.2297+021.0122/", withTarget(file) { Mp4GpsWriter.readLocation(it) })
+
+        withTarget(file) { writer.undo(it, done) }
+
+        assertArrayEquals(before, file.readBytes())
+    }
+
     @Test
     fun `an undo cut short is finished from the store on the next start`() {
         val file = photo()
@@ -1311,8 +1358,8 @@ class SafeWriterTest {
 
     @Test
     fun `an undo of a video that was changed elsewhere since, cut short, is finished on the next start`() {
-        // The date was set in between, say: outside what the write changed, so the undo leaves it.
-        // The video is from then on the one the undo was started on, change and all.
+        // Something else in the file was changed in between: outside what the write changed, so
+        // the undo leaves it. The video is from then on the one the undo was started on, change and all.
         val file = photo()
         val done = withTarget(file) { writer.patch(it, throughDcim, file.name, plan = { patch }) }
         changeByte(file, 300_000)

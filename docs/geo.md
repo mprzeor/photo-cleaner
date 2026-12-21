@@ -228,6 +228,11 @@ nietknięte – także wtedy, gdy plik nie ma daty, a propozycja ją ma.
     wideo, a stary zostaje zamieniony w atom `free`. Dane wideo zostają na miejscu, więc tabele
     `stco`/`co64` pozostają poprawne; plik rośnie o rozmiar starego `moov` i przestaje być
     „faststart” (ma znaczenie tylko przy odtwarzaniu w trakcie pobierania z sieci).
+    Stary `moov` należy do zapisu w całości, choć zmieniają się w nim tylko cztery bajty typu.
+    Cofnięcie robi z niego z powrotem nagłówek, z którego film jest odtwarzany, więc jest
+    kopiowany przed zapisem, sprawdzany przed cofnięciem i przywracany przy cofnięciu. Gdyby
+    do zapisu należał sam typ, to, co inny program zrobiłby w międzyczasie z resztą starego
+    nagłówka, wróciłoby po cofnięciu jako nagłówek filmu.
 
   Pliki fragmentowane (`moof`) w tym ostatnim układzie są odrzucane – ich `moov` musi stać przed
   fragmentami. Odrzucany jest też plik, którego ostatni atom ma w nagłówku rozmiar 0, czyli
@@ -375,7 +380,9 @@ Każdy zapis jest odwracalny i sprawdzany:
    zajmuje w prywatnym katalogu miejsce na oryginał i na nową wersję zdjęcia.
    W filmie zmiana poza zapisanymi fragmentami (czyli poza atomem `moov`, na przykład w innym
    atomie dopisanym przez inny program) nie przeszkadza: cofnięcie przywraca tylko to, co
-   zapis zmienił, a ta zmiana zostaje. Próbka, po której film jest rozpoznawany, jest wtedy
+   zapis zmienił, a ta zmiana zostaje. Do zapisanych fragmentów należy też stary nagłówek
+   zostawiony jako `free`, gdy nowy trafił na koniec pliku: zmiana w nim oznacza odmowę, bo
+   cofnięcie zrobiłoby z niego nagłówek filmu. Próbka, po której film jest rozpoznawany, jest wtedy
    pobierana od nowa – z pliku, od którego cofnięcie się zaczyna – żeby cofnięcie przerwane
    w połowie dało się dokończyć przy następnym starcie.
    Cofnięcie, które nie udało się w połowie, zostawia przycisk **Undo**. Ponowne naciśnięcie
