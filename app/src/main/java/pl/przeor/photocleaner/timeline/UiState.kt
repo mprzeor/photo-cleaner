@@ -62,12 +62,29 @@ data class UiState(
     val unreadableFolders: Int = 0,
 )
 
+/** Why a change that was waiting for confirmation cannot go on with the list that is on screen now. */
+enum class StalePending {
+    /** Its file is not in the list: the scan could not confirm it – its subfolder could not be listed, or it is gone. */
+    NOT_LISTED,
+
+    /** Its file is listed, but not as the dialog shows it: with another date or zone, or as one that could not be read. */
+    CHANGED,
+}
+
 /**
- * The change waiting for confirmation, once the list on screen has become [items]: none when its
- * file is not among them. That is a file the scan could not confirm – its subfolder could not be
- * listed, or it is gone – while the dialog was opened on what an earlier scan remembered, and a
- * date is written only to a file that is listed now. A write that is already under way
+ * What stands in the way of the change waiting for confirmation, once the list on screen has
+ * become [items]; null when it can go on (or there is none).
+ *
+ * The dialog is opened on a file as the list showed it then, which may be what an earlier scan
+ * remembered. A scan that ends meanwhile can find that the file is not there, or read from it
+ * another date than the dialog shows: confirmed all the same, the change would be written to a
+ * file nobody has confirmed, or over a date nobody has seen. What the dialog does not show – the
+ * size, the modification time – changes nothing here. A write that is already under way
  * ([saving]) is left to finish.
  */
-fun PendingChange?.stillListedIn(items: List<MediaItem>, saving: Boolean): PendingChange? =
-    this?.takeIf { pending -> saving || items.any { it.key == pending.item.key } }
+fun PendingChange?.staleIn(items: List<MediaItem>, saving: Boolean): StalePending? {
+    if (this == null || saving) return null
+    val listed = items.firstOrNull { it.key == item.key } ?: return StalePending.NOT_LISTED
+    val asShown = listed.takenAt == item.takenAt && listed.zoneOffset == item.zoneOffset && listed.metadataRead == item.metadataRead
+    return if (asShown) null else StalePending.CHANGED
+}

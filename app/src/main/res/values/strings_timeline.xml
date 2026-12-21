@@ -20,6 +20,7 @@
         <item quantity="other">%d subfolders could not be read, so their files are not on this timeline.</item>
     </plurals>
     <string name="pending_file_not_listed">%1$s is no longer listed in this folder, so its date was not changed</string>
+    <string name="pending_file_changed">%1$s has changed since this dialog was opened, so its date was not changed. Check the date it shows now</string>
     <string name="no_undated">Every file has a date in its metadata.</string>
 
     <string name="scanning_listing">Listing folders… files found: %1$d</string>

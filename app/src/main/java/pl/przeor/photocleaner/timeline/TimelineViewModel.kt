@@ -190,14 +190,15 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                 changedDuringScan.clear()
                 itemsZone = zone
                 // The confirmation dialog may be open on a file that was shown from memory while
-                // this scan ran, and that the scan did not find again.
-                var dropped: PendingChange? = null
+                // this scan ran, and that the scan did not find again or found with another date.
+                var dropped: Pair<PendingChange, StalePending>? = null
                 _state.update {
-                    val pending = it.pending.stillListedIn(items, it.saving)
-                    dropped = it.pending.takeIf { pending == null }
-                    it.withItems(items).copy(scan = null, unreadableFolders = scanned.unreadableFolders, pending = pending)
+                    val stale = it.pending.staleIn(items, it.saving)
+                    dropped = it.pending?.let { pending -> stale?.let { why -> pending to why } }
+                    it.withItems(items)
+                        .copy(scan = null, unreadableFolders = scanned.unreadableFolders, pending = if (stale == null) it.pending else null)
                 }
-                dropped?.let { send(app.getString(R.string.pending_file_not_listed, it.item.name)) }
+                dropped?.let { (pending, why) -> send(staleMessage(pending, why)) }
                 saveCache(uri, items)
             } catch (e: CancellationException) {
                 throw e
@@ -273,10 +274,11 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         val pending = current.pending ?: return
         val treeUri = current.folderUri ?: return
         if (current.saving) return
-        // Asked again here, where the write starts: only a file that is listed now is written to.
-        if (current.pending.stillListedIn(current.items, saving = false) == null) {
+        // Asked again here, where the write starts: only a file that is listed now, and as the
+        // dialog shows it, is written to.
+        pending.staleIn(current.items, saving = false)?.let { why ->
             _state.update { it.copy(pending = null) }
-            send(app.getString(R.string.pending_file_not_listed, pending.item.name))
+            send(staleMessage(pending, why))
             return
         }
         val wholeSeconds = Math.floorDiv(finalTime, 1000L) * 1000L
@@ -425,6 +427,14 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         lastUndo = null
         _state.update { if (it.undoName == null) it else it.copy(undoName = null) }
     }
+
+    private fun staleMessage(pending: PendingChange, why: StalePending): String = app.getString(
+        when (why) {
+            StalePending.NOT_LISTED -> R.string.pending_file_not_listed
+            StalePending.CHANGED -> R.string.pending_file_changed
+        },
+        pending.item.name,
+    )
 
     /** Replaces the item list and recomputes the zone every item is displayed in. */
     private fun UiState.withItems(newItems: List<MediaItem>): UiState =
