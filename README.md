@@ -64,7 +64,8 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   listed, or a record of one that cannot be read right now, stops every write until it can:
   the unfinished write may belong to the very file about to be written. A folder its
   provider is still loading (a cloud drive answers at once with the part it has so far) is
-  asked for again until the listing is complete; one that is not after 30 seconds, or comes
+  asked for again until the listing is complete; one that is not 30 seconds after it was first
+  asked for (the time the provider takes over its answers counts too), or comes
   with an error, counts as a folder that cannot be listed, not as one with fewer files
   (`di/FolderListing.kt`). When that folder is the picked one, the scan fails. When it is a
   subfolder, the scan goes on without it and says how many were left out, for as long as its
@@ -293,7 +294,10 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
    a directory its provider is still loading is waited for). The picked folder failing fails the
    scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
    (`ScanState.Done.unreadableFolders`). Cancel is looked at before each directory, each question
-   and each wait, since the listing is blocking code.
+   and each wait, since the listing is blocking code. Photos in the system Trash are left out:
+   the Trash keeps them in place under hidden names, which the listing skips, and what MediaStore
+   reports as trashed is matched by where the file is (`SystemTrash.withoutTrashed`) – so a photo
+   that now has the name a trashed one used to have is scanned like any other.
 2. Load all cache rows, split entries into hits / misses.
 3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`.
 4. Results stream to a writer coroutine that upserts in batches of 32.

@@ -15,12 +15,19 @@ class FolderListingTest {
         val waits = ArrayList<Long>()
         var checks = 0
 
+        /** The time, in milliseconds: it passes while a wait lasts, and while a question is answered ([answerTakes]). */
+        var clock = 0L
+        var answerTakes = 0L
+
         /** Run while a question is being answered and while a wait lasts: where a scan gets cancelled. */
         var whileAsking: () -> Unit = {}
         var whileWaiting: () -> Unit = {}
 
         fun whole(checkActive: () -> Unit = {}): List<String> = FolderListing.whole(
             ask = {
+                // A listing that never gives up fails its test, instead of keeping the tests running for ever.
+                if (asked >= ASKED_WITHOUT_END) throw AssertionError("the provider is asked without end")
+                clock += answerTakes
                 whileAsking()
                 answers[minOf(asked++, answers.size - 1)]
             },
@@ -30,8 +37,10 @@ class FolderListingTest {
             },
             sleep = {
                 waits += it
+                clock += it
                 whileWaiting()
             },
+            now = { clock },
         )
     }
 
@@ -91,6 +100,62 @@ class FolderListingTest {
 
         assertEquals(listOf("a.jpg"), provider.whole())
         assertEquals(waits, provider.waits.size)
+    }
+
+    @Test
+    fun theTimeAProviderTakesToAnswerCountsTowardsTheLimit() {
+        // With the waits alone counted, a drive that takes five seconds over each answer would be
+        // asked sixty-one times: more than five minutes on one folder.
+        val provider = Provider(loading("a.jpg")).apply { answerTakes = 5_000L }
+        try {
+            provider.whole()
+            fail("a folder that never finished loading was listed")
+        } catch (e: IOException) {
+            assertEquals("The folder is still loading its contents", e.message)
+        }
+        assertEquals("the folder was asked for again although its time was up", 6, provider.asked)
+        assertEquals(5, provider.waits.size)
+        assertEquals("given up on at the first answer that came after the limit", 6 * 5_000L + 5 * FolderListing.RETRY_MS, provider.clock)
+    }
+
+    @Test
+    fun theTimeStartsWithTheFirstQuestionNotWithItsAnswer() {
+        val provider = Provider(loading("a.jpg")).apply { answerTakes = FolderListing.MAX_WAIT_MS }
+        try {
+            provider.whole()
+            fail("a folder that never finished loading was listed")
+        } catch (e: IOException) {
+            assertEquals("The folder is still loading its contents", e.message)
+        }
+        assertEquals(1, provider.asked)
+        assertTrue("waited although the first answer had used up the time", provider.waits.isEmpty())
+    }
+
+    @Test
+    fun aWholeAnswerIsTakenHoweverLongItTook() {
+        // Nothing cuts a question short, and rows that are whole are not thrown away for coming late.
+        val slow = Provider(complete("a.jpg")).apply { answerTakes = 2 * FolderListing.MAX_WAIT_MS }
+        assertEquals(listOf("a.jpg"), slow.whole())
+
+        val slowTwice = Provider(loading(), complete("a.jpg", "b.jpg")).apply { answerTakes = FolderListing.MAX_WAIT_MS - 1 }
+        assertEquals(listOf("a.jpg", "b.jpg"), slowTwice.whole())
+        assertEquals(2, slowTwice.asked)
+    }
+
+    @Test
+    fun theClockItComesWithCountsInMilliseconds() {
+        // Left to its own clock: the two milliseconds an answer takes are far from the limit.
+        var asked = 0
+        val rows = FolderListing.whole(
+            ask = {
+                Thread.sleep(2)
+                if (asked++ == 0) loading() else complete("a.jpg")
+            },
+            sleep = {},
+        )
+
+        assertEquals(listOf("a.jpg"), rows)
+        assertEquals(2, asked)
     }
 
     @Test
@@ -159,6 +224,11 @@ class FolderListingTest {
         provider.whileAsking = { scan.cancelled = true }
 
         assertEquals(listOf("a.jpg"), provider.whole(scan::checkActive))
+    }
+
+    private companion object {
+        /** Far more questions than any listing here asks: sixty-one, at one every [FolderListing.RETRY_MS]. */
+        const val ASKED_WITHOUT_END = 1_000
     }
 
     private fun assertCancelled(listing: () -> Unit) {

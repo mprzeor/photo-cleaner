@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Lists what is in a folder: all of it, or not at all.
@@ -20,7 +21,7 @@ object FolderListing {
     /** How long to wait between two questions about a folder that is still loading. */
     const val RETRY_MS = 500L
 
-    /** How long a folder may go on loading before listing it counts as failed. */
+    /** How long a folder may go on loading, counted from the first question about it, before listing it counts as failed. */
     const val MAX_WAIT_MS = 30_000L
 
     /** One answer of a provider: the [rows] it has, whether more are still [loading], and the [error] it reports, if any. */
@@ -29,24 +30,34 @@ object FolderListing {
     /**
      * The whole listing. [ask] is repeated, [RETRY_MS] apart, while its answer is still loading;
      * rows of an answer that is not the last are dropped, the next one has them again. Throws when
-     * the provider reports an error, or is still loading after [MAX_WAIT_MS].
+     * the provider reports an error, or is still loading [MAX_WAIT_MS] after the first question.
+     *
+     * The limit is on the time that has passed ([now], in milliseconds), not on the waiting alone:
+     * a provider that takes seconds over each answer would otherwise be asked some sixty times,
+     * and keep a scan on one folder for minutes. A question is not cut short, though – nothing
+     * interrupts a provider that is busy with one – and an answer that is whole is taken however
+     * long it took.
      *
      * [checkActive] runs before each question and before each wait, and stops the listing by
      * throwing, e.g. to honour cancellation. Before each question too: a scan that was cancelled
      * during a wait must not go on to ask a provider that may take its time to answer.
      * [sleep] does the waiting.
      */
-    fun <T> whole(ask: () -> Answer<T>, checkActive: () -> Unit = {}, sleep: (Long) -> Unit = { Thread.sleep(it) }): List<T> {
-        var waited = 0L
+    fun <T> whole(
+        ask: () -> Answer<T>,
+        checkActive: () -> Unit = {},
+        sleep: (Long) -> Unit = { Thread.sleep(it) },
+        now: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    ): List<T> {
+        val firstAskedAt = now()
         while (true) {
             checkActive()
             val answer = ask()
             if (answer.error != null) throw IOException("The folder could not be listed: ${answer.error}")
             if (!answer.loading) return answer.rows
-            if (waited >= MAX_WAIT_MS) throw IOException("The folder is still loading its contents")
+            if (now() - firstAskedAt >= MAX_WAIT_MS) throw IOException("The folder is still loading its contents")
             checkActive()
             sleep(RETRY_MS)
-            waited += RETRY_MS
         }
     }
 

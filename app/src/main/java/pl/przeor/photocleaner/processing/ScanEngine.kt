@@ -115,17 +115,7 @@ class ScanEngine(
             // Cross-check against MediaStore: files sitting in the system Trash
             // must never show up as duplicates, however the provider names them.
             val trashedPaths = SystemTrash.trashedImagePaths(context.contentResolver)
-            if (trashedPaths.isEmpty()) {
-                listed
-            } else {
-                FolderScanner.Listing(
-                    listed.images.filterNot { e ->
-                        val path = SystemTrash.docIdToAbsolutePath(e.key.substringAfter('|'))
-                        path != null && path in trashedPaths
-                    },
-                    listed.unreadableFolders,
-                )
-            }
+            FolderScanner.Listing(SystemTrash.withoutTrashed(listed.images, trashedPaths), listed.unreadableFolders)
         }
         val entries = listing.images
 

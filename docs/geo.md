@@ -30,8 +30,9 @@ zmienia nazw – modyfikuje wyłącznie metadane w miejscu.
    `.thumbnails`) nie są przeszukiwane; podkatalog, którego nie da się odczytać, jest pomijany
    i policzony w podsumowaniu. Katalog, który dostawca dopiero wczytuje (dysk w chmurze
    odpowiada wtedy od razu tą częścią listy, którą już ma), nie jest brany za cały: aplikacja
-   pyta o niego ponownie, aż lista będzie kompletna, najwyżej przez 30 sekund
-   (`di/FolderListing`). Katalog, który w tym czasie się nie wczytał albo którego lista przyszła
+   pyta o niego ponownie, aż lista będzie kompletna, najwyżej przez 30 sekund od pierwszego
+   pytania – czas, który dostawca zużywa na odpowiedzi, też się liczy (`di/FolderListing`).
+   Katalog, który w tym czasie się nie wczytał albo którego lista przyszła
    z błędem dostawcy, liczy się jak taki, którego nie da się odczytać – a nie jak katalog
    z mniejszą liczbą plików. Skan przerwany przez użytkownika (i diagnostyka przerwana zmianą
    katalogu albo nowym skanem) przestaje wtedy pytać i czekać: anulowanie jest sprawdzane przed
