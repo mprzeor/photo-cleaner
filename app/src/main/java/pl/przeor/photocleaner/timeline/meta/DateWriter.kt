@@ -106,20 +106,39 @@ object DateWriter {
             this(undo, zoneStored = named != Mp4DateWriter.NamedZone.OTHER, zoneInFile = named == Mp4DateWriter.NamedZone.WRITTEN)
     }
 
-    /** Thrown before anything is written: the file has a date that the scan could not read, so nobody has seen what a write would replace. */
+    /**
+     * Thrown before anything is written: what the file says about its date is not what the list
+     * shows for it, so nobody has seen what a write would replace.
+     */
     class UnseenDateException(message: String) : IOException(message)
 
     /**
-     * Why nothing is written to a file the scan could not read, given what it says now that it
-     * was read again ([fresh]); null when the write may go ahead. It may only when the file reads
-     * and has no date: one that is there would be replaced without anybody having seen it.
+     * Why nothing is written to [item], given what its file says now that it was read again
+     * ([fresh]); null when the write may go ahead. It may only when the file reads and holds what
+     * the list shows for it – the same date in the same zone, or no date: one that is there and
+     * is not the one shown would be replaced without anybody having seen it.
+     *
+     * The list can be behind the file. After a start it is what an earlier run remembered, until
+     * the scan has got to the file; another app may have written to the file since it was read;
+     * and a file the scan could not read is shown like one without a date ([MediaItem.dateUnknown]).
      */
-    internal fun refusalOfAnUnreadFile(name: String, fresh: MetadataReader.FileMetadata): IOException? = when {
-        !fresh.wasRead -> IOException("$name could not be read when the folder was scanned and cannot be read now, so nothing was written to it")
-        fresh.captureDate != null -> UnseenDateException(
-            "$name already has a date, which could not be read when the folder was scanned, so nothing was written to it",
-        )
-        else -> null
+    internal fun refusal(item: MediaItem, fresh: MetadataReader.FileMetadata): IOException? {
+        val name = item.name
+        val found = fresh.captureDate
+        return when {
+            item.dateUnknown -> when {
+                !fresh.wasRead -> IOException("$name could not be read when the folder was scanned and cannot be read now, so nothing was written to it")
+                found != null -> UnseenDateException(
+                    "$name already has a date, which could not be read when the folder was scanned, so nothing was written to it",
+                )
+                else -> null
+            }
+            !fresh.wasRead -> IOException("$name cannot be read right now, so nothing was written to it")
+            found?.epochMillis == item.takenAt && found?.offset == item.zoneOffset -> null
+            found == null -> UnseenDateException("$name no longer has the date the list shows, so nothing was written to it")
+            item.takenAt == null -> UnseenDateException("$name has a date that the list does not show yet, so nothing was written to it")
+            else -> UnseenDateException("$name has another date or time zone than the list shows, so nothing was written to it")
+        }
     }
 
     fun support(item: MediaItem): Support = when {
@@ -136,6 +155,9 @@ object DateWriter {
      *
      * [backup] is where a copy of the original goes when the file has to be replaced as a whole
      * (it is not created for in-place writes); the caller owns it afterwards.
+     *
+     * Throws [UnseenDateException], and writes nothing, when the file does not hold the date
+     * [item] shows (see [refusal]).
      */
     fun write(context: Context, item: MediaItem, epochMillis: Long, zone: ZoneId, backup: File): Outcome = MediaWrites.exclusive {
         if (!Parsers.isReadableDate(epochMillis, zone)) {
@@ -144,11 +166,11 @@ object DateWriter {
         // What an earlier write left unfinished on this document comes first: until it is settled
         // the document may be incomplete, and the next start would settle it over this write.
         PendingWrites.finish(context, item.uri)
-        if (item.dateUnknown) {
-            // Shown without a date because the scan could not read it – which is not having none.
-            val fresh = MetadataReader.readMetadata(context, item.uri, item.name, item.mime, item.isVideo)
-            refusalOfAnUnreadFile(item.name, fresh)?.let { throw it }
-        }
+        // The list may be behind the file (see [refusal]). What the file says now is what this
+        // write replaces, so it is read again – here, where no other write of the app comes in
+        // between.
+        val fresh = MetadataReader.readMetadata(context, item.uri, item.name, item.mime, item.isVideo)
+        refusal(item, fresh)?.let { throw it }
         val done = when (support(item)) {
             Support.EXIF -> writeExif(context, item, epochMillis, zone, backup)
             Support.HEIF -> writeHeif(context, item, epochMillis, zone, backup)

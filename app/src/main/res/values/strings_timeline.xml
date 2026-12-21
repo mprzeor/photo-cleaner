@@ -94,7 +94,7 @@
     <string name="menu_file_time_access">All-files access…</string>
     <string name="date_changed_zone_not_stored">%1$s. The time zone was not saved: this file has no field that can hold it</string>
     <string name="date_change_failed">Could not change the date: %1$s</string>
-    <string name="date_change_failed_date_shown">Could not change the date: %1$s. The date it has is shown now</string>
+    <string name="date_change_failed_date_shown">Could not change the date: %1$s. What the file has now is shown</string>
     <string name="undo">Undo</string>
     <string name="menu_undo">Undo date change: %1$s</string>
     <string name="undo_done">Previous date restored: %1$s</string>

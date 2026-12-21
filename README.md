@@ -75,7 +75,10 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   its provider does not tell is not written to. A file whose metadata could not be read when
   the folder was scanned only looks like one without a date or position: Geo leaves it out,
   and Timeline reads it again before a write and writes only when it then turns out to have
-  no date. A video that neither the header parser nor the system's reader could open counts
+  no date. Timeline reads every file again before it writes a date, and writes only when the
+  file still holds what the list shows for it, the same date in the same zone or none
+  (`DateWriter.refusal`): the list may be what an earlier run remembered, or older than a change
+  made by another app. A video that neither the header parser nor the system's reader could open counts
   as unread, not as one without a date. A file Geo could only read in a way that may hide
   the position – read-only, on the phone's own storage – is left out as well: finding no
   position there says nothing about the file.

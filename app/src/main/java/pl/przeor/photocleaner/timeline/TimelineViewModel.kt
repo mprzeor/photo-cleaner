@@ -321,8 +321,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                 onFailure = { e ->
                     Log.e(TAG, "Date change failed for ${pending.item.name}", e)
                     backup.delete()
-                    // The file turned out to have a date the scan could not read: show it, so that
-                    // the user sees what a change would replace before asking for one again.
+                    // The file turned out not to hold the date the list shows for it: show what it
+                    // holds, so that the user sees what a change would replace before asking again.
                     val seen = if (e is DateWriter.UnseenDateException) {
                         withContext(Dispatchers.IO) { runCatching { scanner.reload(treeUri, pending.item) }.getOrNull() }
                     } else {
