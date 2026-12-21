@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 and earlier (android:fullBackupContent). Everything is backed up as by default,
+  except the copies of photos and videos the app had to set aside in its own folder on shared
+  storage (di/RecoveredFiles): they are the user's photos, with their location in them, and the
+  safety copies they come from are kept out of backups as well (noBackupFilesDir).
+-->
+<full-backup-content>
+    <exclude domain="external" path="recovered/" />
+</full-backup-content>

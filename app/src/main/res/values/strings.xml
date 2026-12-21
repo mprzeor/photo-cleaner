@@ -1,4 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Photo Cleaner</string>
+
+    <!-- Start screen and the titles of the three functions. -->
+    <string name="start_prompt">What would you like to do?</string>
+    <string name="function_duplicates">Duplicates</string>
+    <string name="function_duplicates_description">Find repeated shots of the same scene and keep only the best one.</string>
+    <string name="function_geo">Geo</string>
+    <string name="function_geo_description">Add a missing location to photos and videos, copied from a similar file or set on a map.</string>
+    <string name="function_timeline">Timeline</string>
+    <string name="function_timeline_description">See photos and videos by capture date and fix dates that are wrong or missing.</string>
+    <string name="back_to_start">Back to the start screen</string>
+
+    <!-- Copies the app rescued and could only keep in its own folder. -->
+    <plurals name="rescued_waiting">
+        <item quantity="one">%d rescued copy is kept inside the app</item>
+        <item quantity="other">%d rescued copies are kept inside the app</item>
+    </plurals>
+    <string name="rescued_description">The app kept them when a write was interrupted, and could not put them into the album “PhotoCleaner recovered”. Where they are now no other app can open them, and they are deleted when the app is removed. Save them to a folder of your choice.</string>
+    <string name="rescued_not_saved">These could not be saved to that folder and are still inside the app. Try another folder.</string>
+    <string name="rescued_save">Save to a folder…</string>
+    <string name="rescued_saving">Saving…</string>
+    <plurals name="rescued_saved">
+        <item quantity="one">%d rescued copy was saved to the folder you picked</item>
+        <item quantity="other">%d rescued copies were saved to the folder you picked</item>
+    </plurals>
 </resources>

@@ -1,23 +1,246 @@
-# PhotoCleaner - duplicate photo finder for Android
+# PhotoCleaner - photo tools for Android
 
-Finds photos of the same scene taken several times (bursts, retakes, re‑saves) inside a folder you pick,
-groups them, and lets you delete everything but the best shot.
+One app with three functions for a photo library on the phone. It opens with a start screen that
+offers the choice between them:
 
-Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · minSdk 26
+| Function | What it does | Details |
+|---|---|---|
+| **Duplicates** | Finds photos of the same scene taken several times (bursts, retakes, re-saves), groups them and lets you delete everything but the best shot. | [below](#duplicates) |
+| **Geo** | Finds photos and videos without a location and adds one: copied from a similar file (matched by name and time, or by how it looks) or set by hand on a map. | [docs/geo.md](docs/geo.md) (in Polish) |
+| **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. | [docs/timeline.md](docs/timeline.md) (in Polish) |
+
+Every function works on a folder you pick with the system picker (Storage Access Framework) and
+includes its subfolders. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before
+they were merged into this one.
+
+Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPipe · osmdroid · minSdk 26
 
 ---
 
-## Screens
+## One app, three functions
 
-**Home**
+- **Start screen** (`ui/start/StartScreen.kt`): one card per function. The Back arrow in a
+  function's title bar, or the system Back gesture, returns to it.
+- **One activity, one navigation graph** (`ui/navigation/AppNavGraph.kt`): `start`, `duplicates`,
+  `results`, `geo`, `timeline`.
+- **Each function keeps its own folder choice and its own state.** Leaving a function does not
+  stop or reset it: a Duplicates scan lives in `AppContainer`, and the view models of Geo and
+  Timeline are scoped to the activity, so a running scan or a half-done review is still there
+  when you come back.
+- **Interrupted writes are repaired when the app starts** (`di/StartupRecovery.kt`), before any
+  function opens. Geo puts back files whose write was cut short, then Timeline completes saves
+  that were interrupted. As separate apps each did this for itself on start; in one app the
+  repairs run first so that no function reads or changes a file another one has yet to repair:
+  every scan (Duplicates, Geo, Timeline) and Geo's diagnostics wait for them. What was repaired
+  is reported on the screen of the function it belongs to.
+- **Geo and Timeline write to the same files, so each checks before it writes or undoes.** Every
+  write, undo and start-up repair of either function runs under one lock (`di/MediaWrites.kt`),
+  so two of them never overlap. What either function could not finish on a file – for Timeline a
+  whole-file save or an in-place write that was cut short, for Geo a write it could not take
+  back – is settled before either function writes to that file again
+  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through
+  (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
+  longer holds what the write left in it – for example a Geo undo after Timeline changed the
+  date of the same photo. What the write left is more than the bytes it changed. Where Geo
+  moved a video's header to the end of the file, it includes the old header left behind as
+  free space, which the undo makes the header in use again. Where Timeline wrote a date in
+  place, it includes the whole date and zone the file gave afterwards, not only the fields
+  that changed. An undo that can never work any more – the file was changed, the
+  copy kept for it is damaged or gone – is not offered again.
+- **A repair never writes over a file it does not recognise, or from a copy it cannot trust.**
+  Before a write that was cut short is completed or taken back, the app checks that its own
+  copy is still what it put away (SHA-256) and that the file is still the one the write was
+  made to. Where only part of a file is rewritten (a video's header, a date in place), the
+  file is recognised by a sample of everything the write does not touch
+  (`di/ContentSample.kt`), because another file can hold the same bytes in the rewritten
+  places. A file that was replaced by another one in the meantime is left as it is, and the
+  copy goes where its owner can find it (`di/RecoveredFiles.kt`): the album
+  `PhotoCleaner recovered` in `Pictures`, `Movies` or `Download` on Android 10 and later, the
+  app's own folder `Android/data/pl.przeor.photocleaner/files/recovered` on Android 9 and
+  earlier. A copy the album would not take stays in that folder only for the time being:
+  the app tries the album again on every start, and the start screen offers to save such
+  copies to a folder of your choice. A file that merely cannot be reached – its SD card is out, its provider is
+  offline, the folder it was picked through does not answer – is not taken for deleted: the
+  copy waits and the repair is tried again on every start (`timeline/io/Presence.kt`). A file
+  its provider says was deleted is given up, in Geo as in Timeline, and the copy of a photo
+  goes to the same album.
+- **What cannot be read is not taken for empty.** A folder of unfinished writes that cannot be
+  listed, or a record of one that cannot be read right now, stops every write until it can:
+  the unfinished write may belong to the very file about to be written. A folder its
+  provider is still loading (a cloud drive answers at once with the part it has so far) is
+  asked for again until the listing is complete; one that is not 30 seconds after it was first
+  asked for (the time the provider takes over its answers counts too), or comes
+  with an error, counts as a folder that cannot be listed, not as one with fewer files
+  (`di/FolderListing.kt`). When that folder is the picked one, the scan fails. When it is a
+  subfolder, the scan goes on without it and says how many were left out, for as long as its
+  result is on screen: Geo in the summary, Timeline above the timeline, Duplicates on the scan
+  card and above the results. A scan that is cancelled stops asking and waiting: it is asked
+  whether to go on before each folder, each question to the provider and each wait. A file whose size
+  its provider does not tell is not written to. A file whose metadata could not be read when
+  the folder was scanned only looks like one without a date or position: Geo leaves it out,
+  and Timeline reads it again before a write and writes only when it then turns out to have
+  no date. Timeline reads every file again before it writes a date, and writes only when the
+  file still holds what the list shows for it, the same date in the same zone or none
+  (`DateWriter.refusal`): the list may be what an earlier run remembered, or older than a change
+  made by another app. A video that neither the header parser nor the system's reader could open counts
+  as unread, not as one without a date. A file Geo could only read in a way that may hide
+  the position – read-only, on the phone's own storage – is left out as well: finding no
+  position there says nothing about the file.
+- **A file is looked at once more right before it is written over.** Making the new version
+  of a photo takes a while, and the lock the app writes under does not hold other apps off.
+  Both Geo and Timeline compare the file with what the new version was made from just before
+  the write; when it has changed, nothing is written and the message asks to try again.
+- **Code layout:** the duplicate finder sits directly in `pl.przeor.photocleaner`, Geo in
+  `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`. Neither depends
+  on the duplicate finder. They meet in two places only: each settles what the other left
+  unfinished on a file before it writes to it (`timeline/PendingWrites.kt`,
+  `geo/GeoBackups.kt`), and Timeline's scanner walks the folder tree with Geo's `TreeWalker`
+  and `inParallel`.
+
+## Permissions and network
+
+Reading and writing the files needs no permission: the folder grant covers it. The manifest
+declares the following for what the grant does not cover.
+
+| Permission | Used by | Why |
+|---|---|---|
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE` (up to Android 12) | Duplicates, Geo | Duplicates locates a photo in MediaStore to move it to the system Trash. Geo needs them together with the next one. |
+| `ACCESS_MEDIA_LOCATION` | Geo | Without it Android removes the location from what the app reads, and files that have one would look as if they had none. |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
+| `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (up to Android 10) | Timeline | Optional, asked for only from the Timeline screen: lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. Google Play restricts this permission. |
+
+A copy the app has to set aside (see above) is added to the shared `Pictures`, `Movies` or
+`Download` folder through MediaStore, which needs no permission on Android 10 and later. The
+app's own `recovered` folder is left out of Android's backup and device transfer
+(`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`), like the safety copies its
+content comes from.
+
+The app's own code sends no file and no metadata anywhere; the only network traffic is map tiles
+while the Geo map is open. MediaPipe (used by Geo to compare how files look) would by default
+report usage statistics to Google; that is switched off in `AndroidManifest.xml` by removing its
+upload backend. After upgrading MediaPipe check that the merged manifest still has no
+`CctBackendFactory` entry:
+
+```bash
+aapt2 dump xmltree app/build/outputs/apk/debug/app-debug.apk --file AndroidManifest.xml | grep -i cct
+```
+
+MediaPipe 1.x runs on LiteRT. Its native runtime is all the image embedder needs; LiteRT's Java
+API is left out in `app/build.gradle.kts`, because it would bring Play "AI delivery", WorkManager
+and four more permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`,
+`RECEIVE_BOOT_COMPLETED`) into an app that never downloads a model. After upgrading MediaPipe
+also check that the permissions are still the ones in the table above:
+
+```bash
+aapt2 dump badging app/build/outputs/apk/debug/app-debug.apk | grep uses-permission
+```
+
+## Build & run
+
+Requirements: JDK 17 and an Android SDK with **SDK Platform 37.1** and **Build-Tools 36.0.0**
+(`sdkmanager "platforms;android-37.1" "build-tools;36.0.0"`). The Gradle wrapper is part of the
+repository and downloads Gradle 9.9.4 on first use.
+
+```bash
+./gradlew assembleDebug
+```
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`. The unit tests run on the JVM, without a phone,
+and cover all three functions and the start-up repair. For the duplicate finder that is the image
+hashes, the matching rules, the grouping, the EXIF date reader and the fingerprint cache on a real
+SQLite database; the scan itself and the screens are not covered.
+
+| Component | Version | Notes |
+|---|---|---|
+| Android Gradle Plugin | 9.5.3 | Kotlin is compiled by the plugin itself (built-in Kotlin); there is no separate `kotlin-android` plugin |
+| Kotlin + Compose compiler | 2.5.0 | set by the `org.jetbrains.kotlin.plugin.compose` plugin version |
+| KSP | 2.3.16 | Room's code generator |
+| compileSdk / targetSdk / minSdk | 37.1 / 35 / 26 | compileSdk is required by the Compose libraries; raising targetSdk changes how the system treats the app and needs a check on a phone |
+| Compose BOM | 2026.12.00 | ui and foundation 1.13.1, material3 1.5.0 |
+| core-ktx, activity-compose, lifecycle, navigation-compose | 1.20.0, 1.13.1, 2.11.1, 2.10.2 | |
+| Room | 3.0.3 | package `androidx.room3`. Needs an SQLite driver: the system's SQLite (`AndroidSQLiteDriver`) in the app, `sqlite-bundled-jvm` 2.7.1 in unit tests. A cache written by Room 2 opens unchanged |
+| exifinterface, documentfile | 1.4.2, 1.1.0 | |
+| kotlinx-coroutines | 1.11.0 | |
+| MediaPipe tasks-vision | 1.5.0 | asks for Android 9 (API 28): the manifest overrides that, and on Android 8 the neural model is simply not loaded. LiteRT's Java API is excluded, see [Permissions and network](#permissions-and-network) |
+| Coil | 3.7.0 | package `coil3`; no network module, the app only shows `content://` files |
+| osmdroid | 6.1.20 | |
+
+The APK carries MediaPipe's native library for **arm64-v8a** only (current phones); it does not
+install on a 32-bit device or an x86 emulator. Add other architectures to `abiFilters` in
+`app/build.gradle.kts` (7-15 MB each). Code shrinking (R8) is off: MediaPipe and osmdroid ship no
+rules for it, and hand-written ones would have to be proven on a device. A debug APK from a clean
+build is about 58 MB, 12 MB of it LiteRT's native runtime that MediaPipe 1.x needs.
+
+The image model used by Geo, `app/src/main/assets/models/mobilenet_v3_large.tflite` (10.9 MB,
+Apache 2.0), comes from
+`https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_large/float32/1/mobilenet_v3_large.tflite`.
+
+## Project layout
+
+```
+app/src/main/java/pl/przeor/photocleaner/
+├─ PhotoCleanerApp.kt          Application: AppContainer, app-wide image loader
+├─ MainActivity.kt
+├─ di/
+│  ├─ AppContainer.kt          hand-rolled DI: Room, SettingsStore, ScanEngine, StartupRecovery (app-scoped)
+│  ├─ StartupRecovery.kt       repairs interrupted writes of Geo and Timeline before any function opens
+│  ├─ MediaWrites.kt           the one lock every write, undo and repair of Geo and Timeline holds
+│  ├─ DocumentKey.kt           tells that two addresses mean one file, whichever picked folder they go through
+│  ├─ ContentSample.kt         a sample of what a write leaves alone, to tell the file from another one later
+│  ├─ FolderListing.kt         lists a folder whole: waits for a provider that is still loading it
+│  └─ RecoveredFiles.kt        where copies go that can no longer be written where they belong
+├─ ui/
+│  ├─ start/StartScreen.kt     the start screen: choice between the three functions
+│  ├─ navigation/AppNavGraph.kt
+│  ├─ home/                    Duplicates: HomeScreen, HomeViewModel
+│  ├─ results/                 Duplicates: ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
+│  ├─ common/Format.kt
+│  └─ theme/Theme.kt
+├─ analysis/                   Duplicates
+│  ├─ ImageHasher.kt           aHash / dHash / pHash / HSV histogram, area-average resampler, DCT
+│  ├─ Similarity.kt            Hamming, histogram intersection, haversine
+│  ├─ FeatureExtractor.kt      decode small bitmap → HashResult + EXIF → ImageFeatureEntity
+│  ├─ DuplicateGrouper.kt      union-find grouping under MatchSettings (cancellable)
+│  ├─ MatchSettings.kt         filter model + presets + chip labels
+│  └─ Model.kt                 ImageFeatures, DuplicateGroup
+├─ data/                       Duplicates
+│  ├─ db/Database.kt           Room entity / DAO / database
+│  ├─ media/FolderScanner.kt   walks a SAF tree with DocumentsContract
+│  ├─ media/ExifReader.kt      GPS + DateTimeOriginal
+│  ├─ media/SystemTrash.kt     moving photos to the system Trash
+│  └─ prefs/SettingsStore.kt   folder URI, recursive flag, MatchSettings persistence
+├─ processing/ScanEngine.kt    Duplicates: scan orchestration + ScanState (Idle/Running/Done/Error)
+├─ geo/                        Geo - see docs/geo.md
+│  ├─ GeoFinderViewModel.kt, FixOperations.kt, GeoBackups.kt, ReviewCounts.kt, UiState.kt
+│  ├─ io/  meta/  model/  safety/  scan/  vision/
+│  └─ ui/                      GeoFinderApp (root), ReviewScreen, LocationPicker, FullScreenViewer
+└─ timeline/                   Timeline - see docs/timeline.md
+   ├─ TimelineViewModel.kt, UiState.kt
+   ├─ io/  meta/  model/  scan/
+   └─ ui/                      TimelineApp (root), TimelineGrid, dialogs
+```
+
+---
+
+## Duplicates
+
+### Screens
+
+**Duplicates home**
 - Pick a folder with the system picker (Storage Access Framework – no storage permission needed).
 - "Include subfolders" toggle.
 - **Start scan** → progress card with percentage, `done / total`, current file name, cache hits and unreadable files, Cancel button.
+- A picked folder that cannot be listed ends the scan with an error. Subfolders that cannot be listed are left out, and the finished scan says how many: their photos were not compared with anything.
 - Cache size + "Clear cache".
 - When the scan finishes the app jumps to the results screen automatically.
 
 **Duplicates**
 - Summary bar: number of groups, photos involved, reclaimable bytes, and chips showing the active matching rules.
+- Below it, for as long as the results are shown, a note with the number of subfolders the scan could not read (when there were any).
 - One card per group, best photo first (highest resolution, then largest file). Thumbnails show resolution, size, date and a GPS marker.
 - Tap a photo to mark it for deletion, long‑press to open it in your gallery app.
 - "Keep best" per group, or the ✓✓ toolbar action to select all‑but‑best in every group.
@@ -26,7 +249,7 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · minSdk 
 
 ---
 
-## Design: where does the algorithm selector belong?
+### Design: where does the algorithm selector belong?
 
 **On the results screen, not the home screen.** The work is split into two phases:
 
@@ -41,7 +264,7 @@ results screen and see groups update in well under a second, with no rescan. The
 
 ---
 
-## Matching algorithms (all computed, individually switchable)
+### Matching algorithms (all computed, individually switchable)
 
 | Rule | What it does | Default |
 |---|---|---|
@@ -62,7 +285,7 @@ Loose preset.
 
 ---
 
-## Cache
+### Cache
 
 Room table `image_features`, one row per file keyed by `<authority>|<documentId>` (so it survives picking a
 different parent folder). A row is reused when `size` and `lastModified` are unchanged; otherwise the file is
@@ -73,36 +296,15 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
 
 ---
 
-## Project layout
-
-```
-app/src/main/java/com/example/photocleaner/
-├─ PhotoCleanerApp.kt            Application, holds AppContainer
-├─ MainActivity.kt
-├─ di/AppContainer.kt          hand‑rolled DI: Room, SettingsStore, ScanEngine (app‑scoped)
-├─ analysis/
-│  ├─ ImageHasher.kt           aHash / dHash / pHash / HSV histogram, area‑average resampler, DCT
-│  ├─ Similarity.kt            Hamming, histogram intersection, haversine
-│  ├─ FeatureExtractor.kt      decode small bitmap → HashResult + EXIF → ImageFeatureEntity
-│  ├─ DuplicateGrouper.kt      union‑find grouping under MatchSettings (cancellable)
-│  ├─ MatchSettings.kt         filter model + presets + chip labels
-│  └─ Model.kt                 ImageFeatures, DuplicateGroup
-├─ data/
-│  ├─ db/Database.kt           Room entity / DAO / database
-│  ├─ media/FolderScanner.kt   walks a SAF tree with DocumentsContract
-│  ├─ media/ExifReader.kt      GPS + DateTimeOriginal
-│  └─ prefs/SettingsStore.kt   folder URI, recursive flag, MatchSettings persistence
-├─ processing/ScanEngine.kt    scan orchestration + ScanState (Idle/Running/Done/Error)
-└─ ui/
-   ├─ home/                    HomeScreen, HomeViewModel
-   ├─ results/                 ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
-   ├─ navigation/AppNavGraph.kt
-   ├─ common/Format.kt
-   └─ theme/Theme.kt
-```
-
-### Scan pipeline (`ScanEngine.runScan`)
-1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped).
+#### Scan pipeline (`ScanEngine.runScan`)
+1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped,
+   a directory its provider is still loading is waited for). The picked folder failing fails the
+   scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
+   (`ScanState.Done.unreadableFolders`). Cancel is looked at before each directory, each question
+   and each wait, since the listing is blocking code. Photos in the system Trash are left out:
+   the Trash keeps them in place under hidden names, which the listing skips, and what MediaStore
+   reports as trashed is matched by where the file is (`SystemTrash.withoutTrashed`) – so a photo
+   that now has the name a trashed one used to have is scanned like any other.
 2. Load all cache rows, split entries into hits / misses.
 3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`.
 4. Results stream to a writer coroutine that upserts in batches of 32.
@@ -112,24 +314,12 @@ app/src/main/java/com/example/photocleaner/
 
 ---
 
-## Build & run
-
-1. Open the folder in Android Studio (Ladybug or newer). It will offer to generate the Gradle wrapper JAR
-   (`gradle/wrapper/gradle-wrapper.properties` is included; the binary JAR is not).
-   Alternatively run `gradle wrapper` once from the command line.
-2. Sync, then Run on a device/emulator with API 26+.
-3. Tap **Choose folder** → pick e.g. `DCIM/Camera` → **Start scan**.
-
-Versions used: AGP 8.7.3, Kotlin 2.0.20, Compose BOM 2024.09.00, Room 2.6.1, KSP 2.0.20‑1.0.25.
-The project was written without a build environment available, so expect at most minor fixes on first sync
-(e.g. a bumped library version) rather than structural changes.
-
 ---
 
-## Notes & limitations
+### Notes & limitations
 
-- **Permissions:** none requested. SAF grants access to the chosen folder; EXIF GPS is readable from
-  user‑selected documents without `ACCESS_MEDIA_LOCATION`.
+- **Permissions:** scanning works inside the folder grant alone; see [Permissions and network](#permissions-and-network)
+  for what the app as a whole declares.
 - **Orientation:** hashes are computed on the stored pixels, ignoring EXIF rotation. Shots from the same burst share
   orientation so this rarely matters; thumbnails (Coil) are shown correctly rotated.
 - **Scale:** pairwise matching is O(n²) with tiny constants – ~10 k photos group in well under a second on
@@ -139,7 +329,7 @@ The project was written without a build environment available, so expect at most
   service (or WorkManager) is the natural next step.
 - **HEIC** decodes on API 28+; on 26/27 such files are marked unreadable.
 
-## Ideas for later
+### Ideas for later
 - Foreground service + notification for very large libraries.
 - BK‑tree / multi‑index hashing to make hash matching sub‑quadratic without the time filter.
 - On‑device embeddings (e.g. a small CLIP/MobileNet via TFLite) as a fifth, semantic similarity rule.

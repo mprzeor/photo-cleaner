@@ -1,30 +1,84 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Scanning needs no permissions: the user picks a folder through the system
-      document picker (SAF) and the app works inside that grant. Photo read
-      access is only needed to locate a photo in MediaStore when moving it to
-      the system Trash.
+      Geo: MediaPipe 1.x declares Android 9 (API 28) as its minimum. The app still installs on
+      Android 8; there the neural model is not loaded at all (SemanticEmbedder.MIN_SDK) and the
+      "looks alike" matching uses the classic descriptors only.
     -->
+    <uses-sdk tools:overrideLibrary="com.google.mediapipe.tasks.vision, com.google.mediapipe.tasks.core" />
+
+    <!--
+      Every function works on a folder the user picks with the system document picker (SAF), so
+      reading and writing the files needs no permission. The permissions below cover what the
+      folder grant alone does not.
+    -->
+
+    <!-- Duplicates: locate a photo in MediaStore to move it to the system Trash.
+         Geo: have Android hand over photos and videos with their location intact; it is removed
+         from what the app reads unless ACCESS_MEDIA_LOCATION is granted. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Geo: map tiles of the manual location picker (OpenStreetMap). The app's own code sends no
+         file or metadata anywhere. MediaPipe's datatransport dependency declares INTERNET and
+         ACCESS_NETWORK_STATE as well; its uploads are switched off below, see
+         TransportBackendDiscovery. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Timeline, optional: lets the app set a file's modification time to its new capture date,
+         which Samsung Gallery uses as the date of a video. Asked for only from the Timeline
+         screen; everything else works without it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
     <application
         android:name=".PhotoCleanerApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhotoCleaner">
 
+        <!-- Stops the media provider from transcoding videos on the fly when the app only reads
+             their metadata or a preview frame. -->
+        <property
+            android:name="android.media.PROPERTY_MEDIA_CAPABILITIES"
+            android:resource="@xml/media_capabilities" />
+
+        <!-- MediaPipe (tasks-core, used by Geo to compare how files look) reports usage statistics
+             to Google - package name, versions, task name, timings, error codes, plus device
+             details - through the datatransport library, whose "cct" backend does the uploading.
+             Removing the backend's registration makes the transport runtime drop every event
+             before it is stored or scheduled ("Transport backend 'cct' is not registered" in
+             logcat). The service itself must stay declared. Keep this when upgrading MediaPipe
+             and check the merged manifest again. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                tools:node="remove" />
+        </service>
+
+        <!-- Geo and Timeline keep what is on screen (an open map, a drag in progress) across
+             rotation themselves, so the activity is not recreated for configuration changes. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

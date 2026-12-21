@@ -66,6 +66,11 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
     val totalPhotos: StateFlow<Int> = features.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    /** Subfolders the scan behind these results could not list; 0 when it listed every one. */
+    val unreadableFolders: StateFlow<Int> = engine.state
+        .map { (it as? ScanState.Done)?.unreadableFolders ?: 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /**
      * Groups are recomputed whenever the features or the (debounced) settings change.
      * `mapLatest` cancels an in-flight computation if the user keeps dragging a slider.

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +43,8 @@ sealed interface ScanState {
         val cached: Int,
         val failed: Int,
         val durationMs: Long,
+        /** Subfolders that could not be listed: their photos are in no part of this result. */
+        val unreadableFolders: Int = 0,
     ) : ScanState
 
     data class Error(val message: String) : ScanState
@@ -58,6 +61,8 @@ class ScanEngine(
     private val context: Context,
     private val dao: ImageFeatureDao,
     private val scope: CoroutineScope,
+    /** Runs before a scan reads any file; the app waits here for the start-up repairs of Geo and Timeline. */
+    private val beforeScan: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<ScanState>(ScanState.Idle)
     val state: StateFlow<ScanState> = _state.asStateFlow()
@@ -99,21 +104,20 @@ class ScanEngine(
     private suspend fun runScan(treeUri: Uri, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
         _state.value = ScanState.Running(0, 0, 0, 0, "Listing files…")
+        beforeScan()
 
-        val entries = withContext(Dispatchers.IO) {
-            val listed = FolderScanner(context.contentResolver).listImages(treeUri, recursive)
+        // This block is blocking code, which a cancelled job does not interrupt by itself: the
+        // scanner asks before each folder, each question and each wait whether to go on.
+        val listing = withContext(Dispatchers.IO) {
+            val listed = FolderScanner(context.contentResolver).listImages(treeUri, recursive) { ensureActive() }
+            // Cancelled while the last folder was being listed: the question below is not asked.
+            ensureActive()
             // Cross-check against MediaStore: files sitting in the system Trash
             // must never show up as duplicates, however the provider names them.
             val trashedPaths = SystemTrash.trashedImagePaths(context.contentResolver)
-            if (trashedPaths.isEmpty()) {
-                listed
-            } else {
-                listed.filterNot { e ->
-                    val path = SystemTrash.docIdToAbsolutePath(e.key.substringAfter('|'))
-                    path != null && path in trashedPaths
-                }
-            }
+            FolderScanner.Listing(SystemTrash.withoutTrashed(listed.images, trashedPaths), listed.unreadableFolders)
         }
+        val entries = listing.images
 
         // Cache lookup ---------------------------------------------------------------
         val cached = dao.getAll().associateBy { it.key }
@@ -196,6 +200,7 @@ class ScanEngine(
             cached = cachedCount,
             failed = failed.get(),
             durationMs = SystemClock.elapsedRealtime() - startedAt,
+            unreadableFolders = listing.unreadableFolders,
         )
     }
 
