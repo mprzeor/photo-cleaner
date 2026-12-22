@@ -34,6 +34,16 @@ class DamagedBackupException(name: String) : IOException("The safety copy of $na
  *
  * An entry that can neither be used nor safely thrown away is put in [quarantine]: it stays on
  * disk, and is no longer an unfinished write.
+ *
+ * An armed entry whose backup has gone missing is an unfinished write still: its file may be
+ * half-written, and what is kept beside the backup may be all that can make it whole. It is told
+ * from an entry that is being removed by how an entry is removed ([discard]): the backup is not
+ * deleted but put back under the name it was staged with, in one step, before anything else goes,
+ * and it goes last. It is told from an entry that was never armed by the same name: what the write
+ * is to leave is kept only once the backup is staged.
+ * Earlier versions of the app deleted it, so of their entries nobody can tell which of the two
+ * it is ([Entry.lossIsCertain]). Such an entry counts as an unfinished write too, but what it
+ * was to leave in the file must neither be written there nor be shown to anybody.
  */
 class BackupStore(private val dir: File) {
 
@@ -55,6 +65,13 @@ class BackupStore(private val dir: File) {
         val kind: Kind,
         /** True for an entry of an earlier version of the app, which put nothing down about its backup: it needs no seal. */
         val isLegacy: Boolean,
+        /**
+         * What it means that an armed entry has no backup. True: the backup was lost, and the
+         * write is unfinished. False for an entry of a version of the app that deleted the
+         * backup first when it removed an entry: the app may as well have been closed at that
+         * moment, with the write settled – taken back, even – and nothing left to do.
+         */
+        val lossIsCertain: Boolean,
     ) {
         /** The backup itself; exists from the moment the entry is armed. */
         val data: File get() = File(dir, "$id.data")
@@ -101,7 +118,7 @@ class BackupStore(private val dir: File) {
     fun open(target: String, name: String, kind: Kind): Entry {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create the folder for safety copies")
         val id = String.format(Locale.ROOT, "%013d-%s", System.currentTimeMillis(), UUID.randomUUID().toString().take(8))
-        val entry = Entry(dir, id, target, name, kind, isLegacy = false)
+        val entry = Entry(dir, id, target, name, kind, isLegacy = false, lossIsCertain = true)
         val properties = Properties().apply {
             setProperty(KEY_FORMAT, FORMAT.toString())
             setProperty(KEY_TARGET, target)
@@ -120,7 +137,11 @@ class BackupStore(private val dir: File) {
         return entry.staged
     }
 
-    /** Keeps, beside the backup of [entry], what the write is going to leave in the file; the file must still be untouched. Returns the written file. */
+    /**
+     * Keeps, beside the backup of [entry], what the write is going to leave in the file; the file
+     * must still be untouched. The backup has to be staged by then: this without a backup is what
+     * an armed entry looks like that has lost it ([Listing.wasArmed]). Returns the written file.
+     */
     fun stageResult(entry: Entry, write: (OutputStream) -> Unit): File {
         writeDurably(entry.result, write)
         return entry.result
@@ -261,23 +282,50 @@ class BackupStore(private val dir: File) {
      * Removes [entry]. False, and everything but the backup stays, when the backup cannot be
      * removed: an entry that kept its backup and lost its mark would read as an unfinished write,
      * and one that lost its seal as one of an earlier version of the app that needs no checking.
+     * False as well for an entry without a backup whose seal cannot be removed, or that cannot
+     * be marked as being removed: it reads as an unfinished write as much as before.
      */
     fun discard(entry: Entry): Boolean = discard(entry.id)
 
     private fun discard(id: String): Boolean {
-        // The data goes first: without it the rest of an entry means nothing.
+        // Disarmed first, and in one step: the backup goes back under the name it was staged
+        // with. Deleted outright it would leave behind, until the rest was gone as well, just
+        // what an entry looks like that has lost its backup ([Listing.wasArmed]) – and a kill at
+        // that moment would have the next start settle, once more, a write that was settled.
         val data = File(dir, "$id.data")
-        if (data.exists() && !data.delete()) return false
+        val disarmed = File(dir, "$id.part")
+        if (data.exists() && !data.renameTo(disarmed)) return false
+        // An entry that had lost its backup has none to put there. An empty file stands in for
+        // it, or this entry would look like that loss until its last file is gone.
+        val seal = File(dir, "$id.seal")
+        val standsIn = !disarmed.exists() && (seal.exists() || File(dir, "$id.new").exists())
+        if (standsIn && !created(disarmed)) return false
+        // Then the seal. While it will not go the rest stays too: the disarmed backup beside it
+        // is what says that this was no loss. An entry that had lost its backup is with its seal
+        // the unfinished write it was: it has not been removed, and the caller is told.
+        if (seal.exists() && !seal.delete()) {
+            if (standsIn) disarmed.delete()
+            return disarmed.exists()
+        }
         for (part in PARTS) File(dir, "$id.$part").delete()
+        // Last, and not before everything else is gone: something that would not go is not to be
+        // taken for what is left of an unfinished write. The next sweep tries it again.
+        if (PARTS.none { File(dir, "$id.$it").exists() }) disarmed.delete()
         return true
+    }
+
+    private fun created(file: File): Boolean = try {
+        file.createNewFile()
+    } catch (e: IOException) {
+        false
     }
 
     /**
      * Takes [entry] out of the unfinished writes without deleting any of it: for a backup that
      * cannot be used as things are – its file is no longer recognised, or a part of it is
      * damaged – and that may still be all there is to put that file right by other means. The
-     * newest [MAX_QUARANTINED] of them are kept (see [sweep]). False when that could not be put
-     * down; the entry then stays an unfinished write.
+     * newest [MAX_QUARANTINED] of them are kept, and every one that has lost its backup (see
+     * [sweep]). False when that could not be put down; the entry then stays an unfinished write.
      */
     fun quarantine(entry: Entry): Boolean = try {
         entry.hold.createNewFile()
@@ -320,10 +368,13 @@ class BackupStore(private val dir: File) {
     /**
      * Deletes everything that no longer protects a file: undo copies of verified writes and
      * leftovers of writes that never began. A complete backup without a commit mark is never among
-     * them, whether or not its record can be read just now (see [unreadable]). That is decided
-     * from one look at the folder and without reading a record: one that reads on one attempt and
-     * not on the next cannot make a backup look unneeded. Of the entries in [quarantine] the
-     * newest stay.
+     * them, whether or not its record can be read just now (see [unreadable]) – and neither is
+     * what is left of an entry that lost its backup while its write was unfinished. That is
+     * decided from one look at the folder and without reading a record: one that reads on one
+     * attempt and not on the next cannot make a backup look unneeded. Of the entries in
+     * [quarantine] the newest stay. One that has lost its backup stays however old it is, and
+     * takes no place from the others: what the write was to leave may be the only whole copy of
+     * its photo.
      */
     fun sweep() {
         val listing = try {
@@ -331,25 +382,30 @@ class BackupStore(private val dir: File) {
         } catch (e: IOException) {
             return
         }
-        val quarantined = listing.ids.filter { listing.isArmed(it) && listing.isQuarantined(it) && !listing.isCommitted(it) }
-            .sortedDescending().take(MAX_QUARANTINED).toSet()
+        val (withoutBackup, others) = listing.ids
+            .filter { listing.wasArmed(it) && listing.isQuarantined(it) && !listing.isCommitted(it) }
+            .partition { !listing.has(it, "data") && listing.has(it, "new") }
+        val quarantined = withoutBackup.toSet() + others.sortedDescending().take(MAX_QUARANTINED)
         for (id in listing.ids) {
             if (listing.isUnfinished(id) || id in quarantined) continue // protects a file, or is all that is left of one
-            // The data goes first, as in [discard]. A verified write whose mark went before its
-            // data would read as an unfinished one if the app were killed in between, and be taken
-            // back on the next start. So the mark also stays when the data cannot be removed.
-            val parts = listing.parts(id)
-            val data = parts.firstOrNull { it.name == "$id.data" }
-            if (data != null && !data.delete()) continue
-            parts.forEach { if (it !== data) it.delete() }
+            // The backup is taken out first, as in [discard]. A verified write whose mark went
+            // before it would read as an unfinished one if the app were killed in between, and be
+            // taken back on the next start. So the mark also stays when the backup will not go.
+            if (!discard(id)) continue
+            // Where something would not go the disarmed backup is still there (see [discard]),
+            // and stays: without it the rest would have the look of an entry that lost its backup.
+            if (File(dir, "$id.part").exists()) continue
+            // And whatever else was found under that id: a record or a seal cut short in the writing.
+            listing.parts(id).forEach { it.delete() }
         }
     }
 
     /**
-     * How many complete backups of unfinished writes have a record that cannot be read, so that
-     * nobody can tell which file they belong to. That file may be half-written and the backup may
-     * be the only whole copy of it, so it is kept: a record that failed to load once (the storage
-     * was busy, the read failed) may load the next time.
+     * How many unfinished writes have a record that cannot be read or is gone, so that nobody can
+     * tell which file they are about. That file may be half-written, and the backup – or, when
+     * that is gone, what is kept beside it – may be the only whole copy of it, so it is kept: a
+     * record that failed to load once (the storage was busy, the read failed) may load the next
+     * time.
      */
     fun unreadable(): Int {
         val listing = try {
@@ -378,12 +434,26 @@ class BackupStore(private val dir: File) {
 
         fun parts(id: String): List<File> = byId[id].orEmpty()
         fun has(id: String, part: String): Boolean = "$id.$part" in names
-        fun isArmed(id: String): Boolean = has(id, "data")
+
+        /**
+         * The entry was armed, so its file may have been written to. Its backup is there – or
+         * is gone, and nothing says that it was not armed yet or that the backup was taken away
+         * on purpose: it is not under its staged name, where it is until then and where [discard]
+         * puts it first. What was to be left in the file is enough to go by, since it is never
+         * there without the backup under either name, and it may be the only whole photo there
+         * is. That holds with the seal gone too, and with the record: nobody can tell then which
+         * file it was about, but it is not to be thrown away for that. Without it the seal says
+         * that the entry was armed, and the record which file to look at. A seal with nothing
+         * else beside it is of no use to anybody, and a record alone is of a write that never
+         * began.
+         */
+        fun wasArmed(id: String): Boolean =
+            has(id, "data") || (!has(id, "part") && (has(id, "new") || (has(id, "seal") && has(id, "meta"))))
         fun isCommitted(id: String): Boolean = "$id.done" in marks
         fun isQuarantined(id: String): Boolean = "$id.held" in marks
 
-        /** A complete backup of a write that was neither verified nor given up: its file may be half-written. */
-        fun isUnfinished(id: String): Boolean = isArmed(id) && !isCommitted(id) && !isQuarantined(id)
+        /** An entry that was armed, of a write that was neither verified nor given up: its file may be half-written. */
+        fun isUnfinished(id: String): Boolean = wasArmed(id) && !isCommitted(id) && !isQuarantined(id)
     }
 
     /** Nothing when the folder does not exist yet; throws when it cannot be listed, which says nothing about what is in it. */
@@ -398,13 +468,15 @@ class BackupStore(private val dir: File) {
     private fun read(record: File): Entry? {
         try {
             val properties = Properties().apply { record.inputStream().use(::load) }
+            val format = properties.getProperty(KEY_FORMAT)
             return Entry(
                 dir = dir,
                 id = record.name.removeSuffix(".meta"),
                 target = properties.getProperty(KEY_TARGET) ?: return null,
                 name = properties.getProperty(KEY_NAME) ?: return null,
                 kind = Kind.valueOf(properties.getProperty(KEY_KIND) ?: return null),
-                isLegacy = properties.getProperty(KEY_FORMAT) == null,
+                isLegacy = format == null,
+                lossIsCertain = (format?.toIntOrNull() ?: 0) >= FORMAT_DISARMED_FIRST,
             )
         } catch (e: IllegalArgumentException) {
             return null // an escape the format cannot hold, or a kind there is none of
@@ -421,12 +493,23 @@ class BackupStore(private val dir: File) {
     }
 
     private companion object {
-        /** Entries with a seal. Those without this line in their record are of an earlier version of the app. */
-        const val FORMAT = 2
+        /**
+         * What the record of an entry says of the version of the app that made it. Without this
+         * line it is of the first one, which made no seal. 2 has a seal, and is of a version
+         * that deleted the backup first when it removed an entry.
+         */
+        const val FORMAT = 3
+
+        /** The first format of a version that removes an entry the way [discard] does: a backup that is not there was lost. */
+        const val FORMAT_DISARMED_FIRST = 3
         const val MAX_QUARANTINED = 20
 
-        /** Everything an entry may consist of, besides its data. */
-        val PARTS = listOf("part", "new", "seal", "done", "held", "meta")
+        /**
+         * Everything an entry may consist of, besides its backup, in the order it is removed. The
+         * disarmed backup goes after all of these: for as long as anything else is there, it says
+         * that the entry was on its way out.
+         */
+        val PARTS = listOf("new", "seal", "done", "held", "meta")
         const val KEY_FORMAT = "format"
         const val KEY_TARGET = "target"
         const val KEY_NAME = "name"

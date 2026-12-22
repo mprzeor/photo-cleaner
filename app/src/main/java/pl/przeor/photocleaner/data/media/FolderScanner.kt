@@ -4,19 +4,25 @@ import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import pl.przeor.photocleaner.di.DocumentKey
 import pl.przeor.photocleaner.di.FolderListing
 import java.util.concurrent.CancellationException
 
 /** One image file found inside the selected folder. */
 class ImageEntry(
-    /** `<authority>|<documentId>` – independent of which parent folder was picked. */
+    /** `<authority>|<documentId>` – independent of which parent folder was picked, and the same for the two ids a file of Documents has ([DocumentKey.oneId]). */
     val key: String,
     val uri: Uri,
     val name: String,
     val size: Long,
     val lastModified: Long,
     val mimeType: String,
-)
+) {
+    companion object {
+        /** The [key] of the document with the id [documentId] at the provider [authority]. */
+        fun keyOf(authority: String, documentId: String): String = "$authority|${DocumentKey.oneId(authority, documentId)}"
+    }
+}
 
 /**
  * Walks a folder chosen with ACTION_OPEN_DOCUMENT_TREE using DocumentsContract directly
@@ -50,7 +56,7 @@ class FolderScanner(private val resolver: ContentResolver) {
         }
         val images = walked.images.map { child ->
             ImageEntry(
-                key = "$authority|${child.documentId}",
+                key = ImageEntry.keyOf(authority, child.documentId),
                 uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.documentId),
                 name = child.name,
                 size = child.size,

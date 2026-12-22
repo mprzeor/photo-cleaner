@@ -5,8 +5,19 @@ import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.scan.FolderScanner
+import pl.przeor.photocleaner.timeline.io.FileTimes
 
 data class FolderInfo(val treeUri: Uri, val displayName: String)
+
+/**
+ * What a result line adds about the file's modification time: [note] when the app set out to
+ * give the file back the time it had and could not, nothing otherwise. [result] is what became
+ * of the attempt (see [FixOperations.Written.fileTime]); null when there was none, as on a
+ * device where the app has no access to all files – that is how things are there, not something
+ * that went wrong with this file.
+ */
+internal fun fileTimeNote(result: FileTimes.Result?, note: String): String =
+    if (result == null || result == FileTimes.Result.UPDATED) "" else note
 
 data class Summary(
     val files: Int = 0,          // media files in the folder and its subfolders

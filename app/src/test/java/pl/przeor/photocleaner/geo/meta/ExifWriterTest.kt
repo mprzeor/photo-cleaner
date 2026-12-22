@@ -130,9 +130,8 @@ class ExifWriterTest {
             ExifInterface.TAG_GPS_LONGITUDE_REF to "E",
             ExifInterface.TAG_GPS_ALTITUDE to "1135/10",
             ExifInterface.TAG_GPS_ALTITUDE_REF to "0",
-            ExifInterface.TAG_GPS_IMG_DIRECTION to "2715/10",
-            ExifInterface.TAG_GPS_IMG_DIRECTION_REF to "T",
         )
+        assertEquals(ExifWriter.GPS_TAGS.toSet(), source.keys)
 
         // The position passed alongside is the one these tags give, as the scan read it from the source.
         val parsed = GpsData(52.0 + 13.0 / 60 + 46.92 / 3600, 21.0 + 43.92 / 3600, 113.5)
@@ -142,6 +141,57 @@ class ExifWriterTest {
         for ((tag, value) in source) assertEquals(tag, value, exif.getAttribute(tag))
         assertEquals(52.0 + 13.0 / 60 + 46.92 / 3600, exif.latLong!![0], 1e-9)
         assertEquals(113.5, exif.getAltitude(0.0), 1e-9)
+    }
+
+    /** Where the source was, with what else its GPS block says about that one shot. */
+    private val sourceShot = mapOf(
+        ExifInterface.TAG_GPS_LATITUDE to "52/1,13/1,469200/10000",
+        ExifInterface.TAG_GPS_LATITUDE_REF to "N",
+        ExifInterface.TAG_GPS_LONGITUDE to "21/1,0/1,439200/10000",
+        ExifInterface.TAG_GPS_LONGITUDE_REF to "E",
+        ExifInterface.TAG_GPS_IMG_DIRECTION to "2715/10",
+        ExifInterface.TAG_GPS_IMG_DIRECTION_REF to "T",
+        ExifInterface.TAG_GPS_SPEED to "50/1",
+        ExifInterface.TAG_GPS_SPEED_REF to "K",
+        ExifInterface.TAG_GPS_DOP to "12/10",
+        ExifInterface.TAG_GPS_DATESTAMP to "2024:05:01",
+        ExifInterface.TAG_GPS_TIMESTAMP to "10:00:00",
+        ExifInterface.TAG_DATETIME_ORIGINAL to "2024:05:01 12:00:00",
+        ExifInterface.TAG_MAKE to "SourceCam",
+    )
+    private val sourcePlace = GpsData(52.0 + 13.0 / 60 + 46.92 / 3600, 21.0 + 43.92 / 3600)
+
+    @Test
+    fun `only where the source was is taken from it`() {
+        // Which way that camera pointed, how fast it moved and how exact its fix was say nothing
+        // about a photo that was merely taken at the same place.
+        val exif = ExifInterface(prepared(photo("jpg"), sourcePlace, sourceShot).absolutePath)
+
+        assertEquals("52/1,13/1,469200/10000", exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+        assertEquals("21/1,0/1,439200/10000", exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE))
+        for (tag in sourceShot.keys - ExifWriter.GPS_TAGS.toSet()) assertNull(tag, exif.getAttribute(tag))
+    }
+
+    @Test
+    fun `what the photo says about its own shot stays as it is`() {
+        val original = photo("jpg")
+        ExifInterface(original.absolutePath).apply {
+            setAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION, "900/10")
+            setAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION_REF, "M")
+            setAttribute(ExifInterface.TAG_GPS_SPEED, "3/1")
+            setAttribute(ExifInterface.TAG_GPS_SPEED_REF, "N")
+            setAttribute(ExifInterface.TAG_GPS_DOP, "25/10")
+            saveAttributes()
+        }
+
+        val exif = ExifInterface(prepared(original, sourcePlace, sourceShot).absolutePath)
+
+        assertEquals(sourcePlace.latitude, exif.latLong!![0], 1e-9)
+        assertEquals("900/10", exif.getAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION))
+        assertEquals("M", exif.getAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION_REF))
+        assertEquals("3/1", exif.getAttribute(ExifInterface.TAG_GPS_SPEED))
+        assertEquals("N", exif.getAttribute(ExifInterface.TAG_GPS_SPEED_REF))
+        assertEquals("25/10", exif.getAttribute(ExifInterface.TAG_GPS_DOP))
     }
 
     @Test

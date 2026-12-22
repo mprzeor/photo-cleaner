@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.geo.io.MediaAccess
@@ -31,7 +33,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val prefs = application.getSharedPreferences("geofinder", Context.MODE_PRIVATE)
     private val scanner = FolderScanner(application)
-    private val operations = FixOperations(application)
+    private val operations = FixOperations(application) { forgetInDuplicates(it) }
     private val diagnostics = GpsDiagnostics(application)
     private val visualDiagnostics = VisualDiagnostics(application)
 
@@ -266,14 +268,17 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             else -> return
         }
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { runCatching { operations.undo(pending.written) } }
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { operations.undo(pending.written) }
+            }
             outcome.fold(
-                onSuccess = {
+                onSuccess = { fileTime ->
                     replace(pending.before, pending.before)
                     fixedUris -= pending.before.uri
                     if (pending.manual) summary = summary.copy(manual = summary.manual - 1)
                     undoable = null
-                    lastResult = "Undone: ${pending.before.name} is as it was before"
+                    lastResult = "Undone: ${pending.before.name} is as it was before" +
+                        fileTimeNote(fileTime, ", except for its modification time, which could not be set back")
                     index = pending.index
                     showCurrent()
                 },
@@ -309,7 +314,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                         summary = summary.copy(manual = summary.manual + 1)
                     }
                     undoable = Undoable(written, target, position, manual)
-                    lastResult = "$what: GPS ${gps.format()}"
+                    lastResult = "$what: GPS ${gps.format()}" +
+                        fileTimeNote(written.fileTime, ". The file's modification time could not be kept, so it is now the time of this write")
                     index++
                     showCurrent()
                 },
@@ -318,6 +324,24 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                 },
             )
         }
+    }
+
+    /**
+     * Has the Duplicates part read the file at [uri] again the next time it scans; false when
+     * that could not be done. It keeps what it read from a file for as long as the file's size
+     * and modification time stay as they were, and a write or an undo here gives the time back
+     * and may leave the size as it was.
+     *
+     * Called by [FixOperations] inside the write, before the time is given back, and waited
+     * for: left to this screen to do afterwards, it would not be done when the app is closed in
+     * between, and the file would then pass for the one that was read before.
+     */
+    private fun forgetInDuplicates(uri: Uri): Boolean = try {
+        runBlocking { (app as PhotoCleanerApp).container.scanEngine.forget(uri) }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot drop what the Duplicates part remembers of $uri", e)
+        false
     }
 
     fun skip() {
@@ -399,6 +423,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private companion object {
+        const val TAG = "GeoFinderViewModel"
         const val KEY_FOLDER = "folder_tree_uri"
     }
 }

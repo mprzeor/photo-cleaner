@@ -175,6 +175,8 @@ class ReplaceJournal(
      * for the next attempt. Throws as well when [target] turns out to hold another file than the
      * one that was being saved: the unfinished save is then given up, its content handed to
      * `rescue`, and the message says where it is – the next attempt finds nothing in the way.
+     * A save that does go with what [target] holds is not given up along with one that does not:
+     * it stays, and the next attempt completes it.
      * The write is completed through [target], the address the caller is about to write through,
      * also when the entry was recorded through another one.
      */
@@ -204,24 +206,23 @@ class ReplaceJournal(
         }
         if (saves.isEmpty()) return
         val ours = try {
-            stillOurs(target, saves)
+            ofThePhotoIn(target, saves)
         } catch (e: Exception) {
             throw unfinished(e)
         }
-        if (!ours) {
-            val kept = saves.map { save ->
+        val others = saves.filter { it !in ours }
+        if (others.isNotEmpty()) {
+            val found = "An earlier save of this file was never finished, and " +
+                if (ours.isEmpty()) "the file has been replaced with another one since. " else "it does not go with what the file holds now. "
+            val kept = others.map { save ->
                 val saved = runCatching { rescue(save.entry.name, save.data) }.getOrNull() ?: throw IOException(
-                    "An earlier save of this file was never finished, and the file has been replaced with another one since. " +
-                        "The copy from that save could not be set aside yet, so nothing was written to the file",
+                    found + "The copy from that save could not be set aside yet, so nothing was written to the file",
                 )
                 save.journal.delete()
                 save.data.delete()
                 saved.path
             }
-            throw IOException(
-                "An earlier save of this file was never finished, and the file has been replaced with another one since. " +
-                    "The copy from that save was kept as ${kept.joinToString()}. Nothing was written this time; try again",
-            )
+            throw IOException(found + "The copy from that save was kept as ${kept.joinToString()}. Nothing was written this time; try again")
         }
         for (save in saves) {
             try {
@@ -312,10 +313,10 @@ class ReplaceJournal(
             saves += Save(id, journal, data, entry)
         }
 
-        // Whether a document still holds what its unfinished saves found or left there is asked
-        // once, before the first of them changes it.
+        // Which of the unfinished saves of a document go with what it holds is asked once, before
+        // the first of them changes it.
         val ofDocument = saves.groupBy { DocumentKey.of(it.entry.target) }
-        val ours = HashMap<String, Boolean>()
+        val ours = HashMap<String, Set<Save>>()
         // Saves that are in the document now. Their entries go only when every save of that
         // document is settled: should this be cut short between two of them, the later one is
         // recognised by the earlier one's content, which is what the document then holds.
@@ -340,7 +341,7 @@ class ReplaceJournal(
                 }
             }
             try {
-                if (ours.getOrPut(document) { stillOurs(entry.target, ofDocument.getValue(document)) }) {
+                if (save in ours.getOrPut(document) { ofThePhotoIn(entry.target, ofDocument.getValue(document)) }) {
                     apply(entry.target, save.data)
                     completed += save
                     results += Recovered(entry.name, Recovered.State.FINISHED)
@@ -377,15 +378,58 @@ class ReplaceJournal(
         dir.listFiles()?.toList() ?: if (dir.exists()) throw IOException("The folder of unfinished saves cannot be read") else emptyList()
 
     /**
-     * True when the document [target] still holds what one of [saves], the unfinished saves of it,
-     * found or left there (see [recognises]). With several of them it may be any: each began from
-     * what the one before it left. A save recorded by an earlier version of the app does not say
-     * what it found, and is taken at its word.
+     * Those of [saves], the unfinished saves of the document [target], oldest first, that are to
+     * be completed over what it holds now; none when that is another file. The rest are of
+     * another photo, and are to be set aside.
+     *
+     * It is the saves of one photo ([byPhoto]), the first one the document is recognised as. A
+     * document cut short can be taken for two: for the photo whose save was interrupted, and for
+     * what a later save found there and took for a photo of its own. That later one is made from
+     * the part that was left, and must not go over the whole photo the earlier one brings back.
+     *
+     * A save recorded by an earlier version of the app does not say what it found. It is taken at
+     * its word only while there is no other photo the document could hold: among the saves of
+     * several, that would put its photo over another one that is known to be there.
      */
-    private fun stillOurs(target: String, saves: List<Save>): Boolean = saves.any { save ->
-        val replaces = save.entry.replaces ?: return true
-        sink.read(target) { recognises(it, save.data, replaces) }
+    private fun ofThePhotoIn(target: String, saves: List<Save>): Set<Save> {
+        val photos = byPhoto(saves)
+        val only = photos.singleOrNull()
+        if (only != null && only.any { it.entry.replaces == null }) return only.toSet()
+        return photos.firstOrNull { stillOurs(target, it) }.orEmpty().toSet()
     }
+
+    /** [saves], the unfinished saves of one document, by the photo they are of; within a photo, and by the first save of each, in the order given. */
+    private fun byPhoto(saves: List<Save>): List<List<Save>> {
+        var photos = emptyList<List<Save>>()
+        for (save in saves) {
+            val (same, others) = photos.partition { photo -> photo.any { ofOnePhoto(it, save) } }
+            photos = (others + listOf(same.flatten() + save)).sortedBy { saves.indexOf(it.first()) }
+        }
+        return photos
+    }
+
+    /**
+     * True when the two unfinished saves of one document are known to be of the same photo. Those
+     * made under one id are: the first is completed, or set aside, before the next one is made.
+     * An earlier version of the app did not do so for a file of Documents that the next save
+     * reached under its other id ([DocumentKey.oneId]), and another photo may have been put there
+     * in between. Such saves are of one photo when both began from the same content, or one from
+     * what the other was to leave.
+     */
+    private fun ofOnePhoto(one: Save, other: Save): Boolean {
+        fun same(a: ByteArray?, b: ByteArray?) = a != null && b != null && a.contentEquals(b)
+        val (a, b) = one.entry to other.entry
+        return DocumentKey.asAddressed(a.target) == DocumentKey.asAddressed(b.target) ||
+            same(a.replaces, b.replaces) || same(a.replaces, b.digest) || same(a.digest, b.replaces)
+    }
+
+    /**
+     * True when the document [target] still holds what one of [saves], the unfinished saves of
+     * one photo, found or left there (see [recognises]). With several of them it may be any: each
+     * began from what the one before it left.
+     */
+    private fun stillOurs(target: String, saves: List<Save>): Boolean =
+        saves.any { save -> sink.read(target) { recognises(it, save.data, save.entry.replaces) } }
 
     /** True when [data] is still, byte for byte, the content [entry] was recorded for. Throws when it cannot be read right now. */
     private fun isIntact(entry: Entry, data: File): Boolean =
@@ -449,10 +493,11 @@ class ReplaceJournal(
         /**
          * True when [current], what a document holds now, is something a save of the content
          * [data] may be completed over: the content that save found there ([replaces], its
-         * [ContentDigest]), or the beginning of [data] up to wherever writing it stopped – all of
-         * it, when only the record of its completion is missing. Anything else is another file.
+         * [ContentDigest]; null when the save does not say), or the beginning of [data] up to
+         * wherever writing it stopped – all of it, when only the record of its completion is
+         * missing. Anything else is another file.
          */
-        fun recognises(current: InputStream, data: File, replaces: ByteArray): Boolean {
+        fun recognises(current: InputStream, data: File, replaces: ByteArray?): Boolean {
             val digest = MessageDigest.getInstance("SHA-256")
             val now = ByteArray(BUFFER)
             val saved = ByteArray(BUFFER)
@@ -466,7 +511,7 @@ class ReplaceJournal(
                     beginsTheSame = ExactRead.readFully(content, saved, n) == n && (0 until n).all { now[it] == saved[it] }
                 }
             }
-            return beginsTheSame || digest.digest().contentEquals(replaces)
+            return beginsTheSame || (replaces != null && digest.digest().contentEquals(replaces))
         }
 
         private fun checksum(text: String): String = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))

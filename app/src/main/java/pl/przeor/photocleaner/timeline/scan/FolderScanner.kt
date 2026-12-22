@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.geo.io.TreeWalker
 import pl.przeor.photocleaner.geo.scan.inParallel
 import pl.przeor.photocleaner.timeline.io.SafOps
@@ -121,7 +122,7 @@ class FolderScanner(private val context: Context) {
     private fun toItem(child: SafOps.ChildDoc, folder: String, remembered: MetadataReader.FileMetadata? = null): MediaItem {
         val isVideo = MediaTypes.isVideo(child.name, child.mime)
         val mime = MediaTypes.effectiveMime(child.name, child.mime)
-        val meta = remembered ?: MetadataReader.readMetadata(context, child.uri, child.name, mime, isVideo)
+        val meta = remembered ?: MediaWrites.reading { MetadataReader.readMetadata(context, child.uri, child.name, mime, isVideo) }
         return MediaItem(
             uri = child.uri,
             documentId = child.documentId,

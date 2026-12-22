@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.geo.io.SafOps
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.model.MediaFile
@@ -41,7 +42,7 @@ class FolderScanner(private val context: Context) {
         val files = inParallel(media, PARALLELISM, { done -> onProgress(Phase.METADATA, done, media.size) }) { found ->
             val child = found.item
             val isVideo = MediaTypes.isVideo(child.name, child.mime)
-            val meta = MetadataReader.read(context, child.uri, child.name, isVideo)
+            val meta = MediaWrites.reading { MetadataReader.read(context, child.uri, child.name, isVideo) }
             MediaFile(
                 uri = child.uri,
                 name = child.name,
@@ -70,7 +71,7 @@ class FolderScanner(private val context: Context) {
             try {
                 val signatures = SignatureLoader(context, embedder)
                 inParallel(files, PARALLELISM, { done -> onProgress(Phase.VISUAL, done, files.size) }) { file ->
-                    file.copy(visual = signatures.load(file.uri, file.isVideo))
+                    file.copy(visual = MediaWrites.reading { signatures.load(file.uri, file.isVideo) })
                 }
             } finally {
                 embedder?.close()

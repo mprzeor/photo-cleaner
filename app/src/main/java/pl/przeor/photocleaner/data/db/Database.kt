@@ -36,7 +36,10 @@ data class ImageFeatureEntity(
     val latitude: Double?,
     val longitude: Double?,
     val takenAt: Long?,
-    /** true when the file could not be decoded; kept so we don't retry every scan. */
+    /**
+     * true when the file could not be decoded; kept so we don't retry every scan. A scan that
+     * takes such a row from the cache still counts the file among those it could not read.
+     */
     val failed: Boolean,
 ) {
     fun toDomain(): ImageFeatures = ImageFeatures(

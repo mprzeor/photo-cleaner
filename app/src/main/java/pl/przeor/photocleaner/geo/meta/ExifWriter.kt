@@ -14,9 +14,11 @@ object ExifWriter {
     val WRITABLE_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp")
 
     /**
-     * Position tags copied verbatim from a photo source. `GPSDateStamp` and `GPSTimeStamp` are left
-     * out on purpose: they say when the source was shot, and no date or time of the target is ever
-     * changed.
+     * The tags copied verbatim from a photo source: where it was shot, and nothing else. What the
+     * rest of a source's GPS block says is about that one shot, not about the place – which way
+     * the camera pointed, how fast it moved, how exact the fix was and how it was found – so the
+     * target keeps its own. `GPSDateStamp` and `GPSTimeStamp` are left out for the same reason:
+     * they say when the source was shot, and no date or time of the target is ever changed.
      */
     val GPS_TAGS = listOf(
         ExifInterface.TAG_GPS_LATITUDE_REF,
@@ -25,12 +27,6 @@ object ExifWriter {
         ExifInterface.TAG_GPS_LONGITUDE,
         ExifInterface.TAG_GPS_ALTITUDE_REF,
         ExifInterface.TAG_GPS_ALTITUDE,
-        ExifInterface.TAG_GPS_PROCESSING_METHOD,
-        ExifInterface.TAG_GPS_SPEED_REF,
-        ExifInterface.TAG_GPS_SPEED,
-        ExifInterface.TAG_GPS_IMG_DIRECTION_REF,
-        ExifInterface.TAG_GPS_IMG_DIRECTION,
-        ExifInterface.TAG_GPS_DOP,
     )
 
     /** Raw tag values of a source photo, so they can be copied verbatim (keeps the full precision). */
@@ -42,9 +38,10 @@ object ExifWriter {
     /**
      * Copies [original] to [work] and writes [gps] into the EXIF of the copy; [original] itself is
      * not changed. [sourceTags] are the position tags of a photo source, whose position [gps] is:
-     * they are copied word for word. Without them (the source is a video, the position was set by
-     * hand) [gps] is written as it is. Either way the copy holds [gps] afterwards – that place, and
-     * that altitude or none – or this throws.
+     * those among [GPS_TAGS] are copied word for word, and no other tag of the source is taken.
+     * Without them (the source is a video, the position was set by hand) [gps] is written as it
+     * is. Either way the copy holds [gps] afterwards – that place, and that altitude or none – or
+     * this throws.
      * The caller puts [work] in place of the photo (see [pl.przeor.photocleaner.geo.safety.SafeWriter]).
      */
     fun prepare(original: File, work: File, gps: GpsData, sourceTags: Map<String, String> = emptyMap()) {
@@ -62,6 +59,7 @@ object ExifWriter {
 
     private fun applyGps(exif: ExifInterface, gps: GpsData, sourceTags: Map<String, String>) {
         for ((tag, value) in sourceTags) {
+            if (tag !in GPS_TAGS) continue
             try {
                 exif.setAttribute(tag, value)
             } catch (_: RuntimeException) {

@@ -1,13 +1,10 @@
 package pl.przeor.photocleaner.ui.results
 
-import android.content.ContentUris
 import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.DocumentsContract
 import android.provider.MediaStore
-import androidx.annotation.RequiresApi
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import pl.przeor.photocleaner.analysis.DuplicateGroup
@@ -17,6 +14,7 @@ import pl.przeor.photocleaner.analysis.MatchSettings
 import pl.przeor.photocleaner.data.media.SystemTrash
 import pl.przeor.photocleaner.di.AppContainer
 import pl.przeor.photocleaner.processing.ScanState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -100,6 +98,10 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
      * Starts moving [photo] to the system Trash: finds the photo in MediaStore and
      * emits the confirmation dialog for the screen to launch. The photo is only
      * removed from the results once the user confirms ([onTrashResult]).
+     *
+     * The scan works on SAF document URIs, but the Trash only exists in MediaStore. The photo
+     * is looked up there by the path of its file and by nothing else ([SystemTrash.mediaUriOf]):
+     * a photo that cannot be found for certain is not moved.
      */
     fun requestTrash(photo: ImageFeatures) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -107,17 +109,25 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            val mediaUri = withContext(Dispatchers.IO) { resolveMediaStoreUri(photo) }
-            if (mediaUri == null) {
-                _messages.tryEmit("Could not find this photo in the media library")
-                return@launch
+            try {
+                val mediaUri = withContext(Dispatchers.IO) { SystemTrash.mediaUriOf(container.contentResolver, photo.key) }
+                if (mediaUri == null) {
+                    _messages.tryEmit("This photo is not in the media library, so it cannot be moved to the Trash")
+                    return@launch
+                }
+                val pending = MediaStore.createTrashRequest(
+                    container.contentResolver, listOf(mediaUri), true,
+                )
+                pendingTrashKey = photo.key
+                pendingTrashUri = mediaUri
+                _trashRequests.emit(pending.intentSender)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The media library failing, or access taken away meanwhile, must not close the app.
+                Log.w(TAG, "Cannot ask for ${photo.name} to be moved to the Trash", e)
+                _messages.tryEmit("Could not move the photo to the Trash: ${e.message ?: e.javaClass.simpleName}")
             }
-            val pending = MediaStore.createTrashRequest(
-                container.contentResolver, listOf(mediaUri), true,
-            )
-            pendingTrashKey = photo.key
-            pendingTrashUri = mediaUri
-            _trashRequests.emit(pending.intentSender)
         }
     }
 
@@ -145,43 +155,7 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
         _messages.tryEmit("Photo access permission is needed to move photos to the Trash")
     }
 
-    /**
-     * The scan works on SAF document URIs, but the Trash only exists in MediaStore.
-     * Locate the same file there: first by the absolute path reconstructed from the
-     * document id (e.g. "primary:DCIM/x.jpg"), then by name + size as a fallback.
-     */
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun resolveMediaStoreUri(photo: ImageFeatures): Uri? {
-        val resolver = container.contentResolver
-        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        val projection = arrayOf(MediaStore.MediaColumns._ID)
-
-        val path = runCatching {
-            val docId = DocumentsContract.getDocumentId(photo.uri)
-            val volume = docId.substringBefore(':')
-            val relativePath = docId.substringAfter(':', "")
-            when (volume) {
-                "primary" -> "${Environment.getExternalStorageDirectory().absolutePath}/$relativePath"
-                else -> "/storage/$volume/$relativePath"
-            }
-        }.getOrNull()
-
-        if (path != null) {
-            resolver.query(
-                collection, projection,
-                "${MediaStore.MediaColumns.DATA}=?", arrayOf(path), null,
-            )?.use { c ->
-                if (c.moveToFirst()) return ContentUris.withAppendedId(collection, c.getLong(0))
-            }
-        }
-
-        resolver.query(
-            collection, projection,
-            "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.SIZE}=?",
-            arrayOf(photo.name, photo.size.toString()), null,
-        )?.use { c ->
-            if (c.moveToFirst()) return ContentUris.withAppendedId(collection, c.getLong(0))
-        }
-        return null
+    private companion object {
+        const val TAG = "ResultsViewModel"
     }
 }

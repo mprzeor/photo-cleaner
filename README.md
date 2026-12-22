@@ -6,8 +6,8 @@ offers the choice between them:
 | Function | What it does | Details |
 |---|---|---|
 | **Duplicates** | Finds photos of the same scene taken several times (bursts, retakes, re-saves), groups them and lets you delete everything but the best shot. | [below](#duplicates) |
-| **Geo** | Finds photos and videos without a location and adds one: copied from a similar file (matched by name and time, or by how it looks) or set by hand on a map. | [docs/geo.md](docs/geo.md) (in Polish) |
-| **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. | [docs/timeline.md](docs/timeline.md) (in Polish) |
+| **Geo** | Finds photos and videos without a location and adds one: copied from a similar file (matched by name and time, or by how it looks) or set by hand on a map. | [docs/geo.md](docs/geo.md) |
+| **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. | [docs/timeline.md](docs/timeline.md) |
 
 Every function works on a folder you pick with the system picker (Storage Access Framework) and
 includes its subfolders. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before
@@ -35,10 +35,13 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   is reported on the screen of the function it belongs to.
 - **Geo and Timeline write to the same files, so each checks before it writes or undoes.** Every
   write, undo and start-up repair of either function runs under one lock (`di/MediaWrites.kt`),
-  so two of them never overlap. What either function could not finish on a file – for Timeline a
+  so two of them never overlap. A scan does not write, but it keeps what it read, so every
+  file a scan of any of the three functions reads goes through `MediaWrites.reading`: a read
+  that a write came across is done again, and what it gave is not kept. What either function could not finish on a file – for Timeline a
   whole-file save or an in-place write that was cut short, for Geo a write it could not take
   back – is settled before either function writes to that file again
-  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through
+  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through, and
+  under whichever of the two ids the storage provider has for a file of Documents
   (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
   longer holds what the write left in it – for example a Geo undo after Timeline changed the
   date of the same photo. What the write left is more than the bytes it changed. Where Geo
@@ -107,7 +110,7 @@ declares the following for what the grant does not cover.
 | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE` (up to Android 12) | Duplicates, Geo | Duplicates locates a photo in MediaStore to move it to the system Trash. Geo needs them together with the next one. |
 | `ACCESS_MEDIA_LOCATION` | Geo | Without it Android removes the location from what the app reads, and files that have one would look as if they had none. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
-| `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (up to Android 10) | Timeline | Optional, asked for only from the Timeline screen: lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. Google Play restricts this permission. |
+| `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (up to Android 10) | Timeline, Geo | Optional, asked for only from the Timeline screen: lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. With it Geo gives a file back the modification time it had before a position was written to it. Google Play restricts this permission. |
 
 A copy the app has to set aside (see above) is added to the shared `Pictures`, `Movies` or
 `Download` folder through MediaStore, which needs no permission on Android 10 and later. The
@@ -242,9 +245,18 @@ app/src/main/java/pl/przeor/photocleaner/
 - Summary bar: number of groups, photos involved, reclaimable bytes, and chips showing the active matching rules.
 - Below it, for as long as the results are shown, a note with the number of subfolders the scan could not read (when there were any).
 - One card per group, best photo first (highest resolution, then largest file). Thumbnails show resolution, size, date and a GPS marker.
-- Tap a photo to mark it for deletion, long‑press to open it in your gallery app.
-- "Keep best" per group, or the ✓✓ toolbar action to select all‑but‑best in every group.
-- Delete FAB with confirmation dialog (deletes via SAF, then removes the entries from cache and results).
+- Tap a photo to open it full screen (`PhotoViewer`): swipe through the photos of its group, each with its
+  resolution, size and date.
+- **Move to Trash** in the viewer moves the photo on screen to the system Trash (Android 11 and later), after the
+  system's own confirmation. Nothing is deleted outright: the photo can be restored from the gallery's bin until
+  the system empties it. It leaves the results and the cache once MediaStore says that it is in the Trash.
+- The Trash exists only in MediaStore, while the scan works on documents of the picked folder. The photo is looked
+  up there by the path of its file and by nothing else (`SystemTrash.mediaUriOf`). A folder picked through the
+  storage provider's Documents root (document ids that begin `home:`) is the Documents folder of the primary
+  volume. A photo the media library does not have at that path – a folder of a cloud provider, a file that is not
+  indexed – is not moved, and the screen says so. It is never looked up by name and size: among duplicates that
+  finds the copy in another folder. The media library failing, or giving no answer at all, is reported as that,
+  not as a photo it does not have.
 - **Filters** (⚙ tune icon) open a bottom sheet – see below. Groups recompute live while you drag.
 
 ---
@@ -288,9 +300,22 @@ Loose preset.
 ### Cache
 
 Room table `image_features`, one row per file keyed by `<authority>|<documentId>` (so it survives picking a
-different parent folder). A row is reused when `size` and `lastModified` are unchanged; otherwise the file is
-re‑analysed. Unreadable files are stored as `failed = true` so they aren't retried every scan. Deleting photos
-removes their rows; "Clear cache" on the home screen wipes the table.
+different parent folder). A file of the Documents folder has two document ids – `home:…` and
+`primary:Documents/…`, depending on where in the picker its folder was chosen – and one key, the latter
+(`DocumentKey.oneId`). A row an earlier version kept under `home:…` is never read again and stays until
+"Clear cache". A row is reused when `size` and `lastModified` are unchanged; otherwise the file is
+re‑analysed. Unreadable files are stored as `failed = true` so they aren't retried every scan; a scan that takes
+such a row from the cache still counts the file among the unreadable ones (`remembered` in `ScanEngine.kt`), so the
+number does not drop to zero on the second scan. Moving photos to the Trash removes their rows; "Clear cache" on
+the home screen wipes the table.
+
+Geo gives a file back its modification time after it wrote a position to it, and such a write may leave the size
+as it was. Size and time then no longer tell the two versions apart, so Geo drops the row of that file
+(`ScanEngine.forget`) and the next scan reads it again. The row goes inside the write, before the time is given
+back: closing the app in between cannot leave an old row that passes for the file, and when the row cannot be
+dropped the time is not given back. A scan that is running at that moment may have read the file before the
+write, so it puts nothing of that file into the cache (`stillCurrent`); its result on screen may still show the
+file as it was, the next scan does not.
 
 Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 photos ≈ 12 MB.
 
@@ -306,8 +331,11 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
    reports as trashed is matched by where the file is (`SystemTrash.withoutTrashed`) – so a photo
    that now has the name a trashed one used to have is scanned like any other.
 2. Load all cache rows, split entries into hits / misses.
-3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`.
-4. Results stream to a writer coroutine that upserts in batches of 32.
+3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`. Each file is read
+   through `MediaWrites.reading`: Geo and Timeline may be writing to it at that moment, and a read that a write
+   came across is done again instead of being cached.
+4. Results stream to a writer coroutine that upserts in batches of 32, without the files Geo wrote to since the
+   scan began (`ScanEngine.forget`).
 5. Progress (`ScanState.Running`) is published after every image; `ScanState.Done` carries the feature list.
 6. `ResultsViewModel` combines that list with the debounced `MatchSettings` and runs `DuplicateGrouper`
    with `mapLatest`, so dragging a slider cancels stale computations.
@@ -328,10 +356,11 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
   the OS may kill the process if the app is backgrounded for a long scan. Wrapping `ScanEngine` in a foreground
   service (or WorkManager) is the natural next step.
 - **HEIC** decodes on API 28+; on 26/27 such files are marked unreadable.
+- **Trash:** needs Android 11 or later and a folder on the device's own storage or a memory card, which is where
+  MediaStore knows files by their path.
 
 ### Ideas for later
 - Foreground service + notification for very large libraries.
 - BK‑tree / multi‑index hashing to make hash matching sub‑quadratic without the time filter.
 - On‑device embeddings (e.g. a small CLIP/MobileNet via TFLite) as a fifth, semantic similarity rule.
 - Exact‑duplicate short‑cut via file size + SHA‑1 before hashing.
-- MediaStore integration so deleted files vanish from the gallery immediately.
