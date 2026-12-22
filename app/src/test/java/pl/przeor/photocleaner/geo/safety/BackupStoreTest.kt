@@ -678,6 +678,85 @@ class BackupStoreTest {
     }
 
     @Test
+    fun `so is one that lost its seal as well, with its record and without`() {
+        for (recordGone in listOf(false, true)) {
+            dir.deleteRecursively()
+            val store = BackupStore(dir)
+            val entry = sealed(store)
+            assertTrue(entry.data.delete() && File(dir, "${entry.id}.seal").delete())
+            if (recordGone) assertTrue(File(dir, "${entry.id}.meta").delete())
+
+            repeat(2) {
+                // With its record it is an unfinished write that can be settled, without it one that is counted.
+                assertEquals(if (recordGone) emptyList() else listOf(entry.id), BackupStore(dir).interrupted().map { it.id })
+                assertEquals(if (recordGone) 1 else 0, BackupStore(dir).unreadable())
+                BackupStore(dir).sweep()
+            }
+
+            assertEquals(if (recordGone) listOf("new") else listOf("meta", "new"), parts())
+            assertArrayEquals(result, entry.result.readBytes())
+            // Nothing vouches for it any more, so it is not taken for the photo the write was to leave.
+            assertEquals(false to false, store.condition(entry).let { it.data to it.result })
+        }
+    }
+
+    @Test
+    fun `a write that never began is swept, however far it got`() {
+        val store = BackupStore(dir)
+        store.open("content://doc/1", "IMG_1.jpg", BackupStore.Kind.WHOLE_FILE)
+        val staged = store.open("content://doc/2", "IMG_2.jpg", BackupStore.Kind.WHOLE_FILE)
+        store.stage(staged) { it.write(backup) }
+        val both = store.open("content://doc/3", "IMG_3.jpg", BackupStore.Kind.WHOLE_FILE)
+        store.stage(both) { it.write(backup) }
+        store.stageResult(both) { it.write(result) }
+
+        assertTrue(store.interrupted().isEmpty())
+        store.sweep()
+
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `what will not go of a removed entry is not taken for what is left of an unfinished write`() {
+        // Also stands for a kill between two steps: the seal is gone, the rewritten file is not.
+        for (lost in listOf(emptyList(), listOf("data"), listOf("data", "seal"))) {
+            dir.deleteRecursively()
+            val store = BackupStore(dir)
+            val entry = sealed(store)
+            for (part in lost) assertTrue(File(dir, "${entry.id}.$part").delete())
+            assertTrue(entry.result.delete() && File(entry.result, "stuck").mkdirs())
+
+            assertTrue(store.discard(entry))
+
+            repeat(2) {
+                assertEquals("lost before: $lost", listOf("new", "part"), parts())
+                assertTrue(BackupStore(dir).interrupted().isEmpty())
+                assertEquals(0, BackupStore(dir).unreadable())
+                BackupStore(dir).sweep()
+            }
+            assertTrue(File(entry.result, "stuck").delete())
+            BackupStore(dir).sweep()
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+        }
+    }
+
+    @Test
+    fun `an entry that lost its backup is not removed when that cannot be put down`() {
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        assertTrue(entry.data.delete())
+        assertTrue(dir.setWritable(false))
+        try {
+            assertFalse(store.discard(entry))
+        } finally {
+            assertTrue(dir.setWritable(true))
+        }
+
+        assertEquals(listOf("meta", "new", "seal"), parts())
+        assertEquals(entry.id, BackupStore(dir).interrupted().single().id)
+    }
+
+    @Test
     fun `a seal with nothing beside it is of no use, and is swept`() {
         // What a sweep of an earlier version could leave when the app was closed half-way through it.
         val store = BackupStore(dir)

@@ -1637,6 +1637,38 @@ class SafeWriterTest {
     }
 
     @Test
+    fun `a half-written photo that lost its copy and the seal leaves what was being written`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val halfWritten = file.readBytes()
+        assertTrue(theCopy().delete() && File(backups, backups.list()!!.single { it.endsWith(".seal") }).delete())
+        store.sweep()
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertArrayEquals(edited, restored.rewritten!!.readBytes())
+        assertTrue(restored.note, restored.note.startsWith(" The copy of the original is gone. What is left of the file as the write was to leave it was kept as "))
+        assertArrayEquals(halfWritten, file.readBytes())
+        assertEquals("it is settled", emptyList<String>(), backups.list()!!.toList())
+    }
+
+    @Test
+    fun `and stays out of the gallery when it may have been undone`() {
+        val file = photo()
+        photoUndoneAndClosedOnRemoving(file)
+        assertTrue(File(backups, backups.list()!!.single { it.endsWith(".seal") }).delete())
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, keeping.restoreUnfinished { open(file) }.single().outcome)
+        store.sweep()
+
+        assertEquals(emptyList<String>(), recovered.list()!!.toList())
+        assertArrayEquals(edited, theResult().readBytes())
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(1, quarantined().size)
+    }
+
+    @Test
     fun `a photo of the version before is still set aside from a copy that is there`() {
         val file = photo()
         leftUnfinished(file, throughDcim)

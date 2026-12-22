@@ -426,22 +426,27 @@ Every write can be reversed and is checked:
    before the entry was armed, then the seal goes, and only then the rest. This way an entry
    that is being removed never looks like an entry whose copy has gone missing (below) –
    killing the app at that moment does not make the next start settle once more a write that
-   was already settled. For the same reason the sweep leaves the rest of such an entry where it
-   is for as long as the seal cannot be removed. An entry whose copy has gone missing has
-   nothing to put back under the earlier name: while its seal cannot be removed it is the
+   was already settled. For the same reason the copy under its earlier name goes last, and stays
+   for as long as anything else of the entry cannot be removed. An entry whose copy has gone
+   missing has nothing to put back under the earlier name, so an empty file is put there
+   instead; while that cannot be done, or its seal cannot be removed, it is the
    unfinished write it was, the removal says that it failed, and the next write to the file is
    refused – unless the write was given up and the entry is in quarantine.
 
-   **A copy of the original that has gone missing.** An entry that was armed (it has a seal)
-   and no longer has the copy of the original is still an unfinished write: the file
-   may be half-written, and what lies beside the copy may be the only thing that can repair it.
+   **A copy of the original that has gone missing.** An entry that was armed and no longer has
+   the copy of the original is still an unfinished write. It is known by its seal, or, when the
+   seal has gone missing too, by the new version, which is never there without the copy: before
+   the entry is armed, and while it is being removed, the copy is there under its other name.
+   The file may be half-written, and what lies beside the copy may be the only thing that can
+   repair it.
    Earlier such an entry stopped counting, and the sweep on start deleted the rest – including
    the whole new version of a photo. Now it is treated like an entry with a damaged copy: a
    photo that already is the new version as a whole stays; for a half-written photo the new
    version – or, when that is damaged too, what is left of it – is set aside as
    `rewritten_<name>`, and the message says that the copy of the original is gone; a video is
    completed from the new parts, provided the sample confirms that
-   it is this video. Until it is settled nothing is written to the file. A finished (verified)
+   it is this video. Without the seal nothing vouches for the new version: a photo is set aside
+   as what is left of it, and the entry of a video goes into quarantine. Until it is settled nothing is written to the file. A finished (verified)
    write whose copy has gone missing needs nothing – it only loses the possibility of an undo –
    and is swept.
    It is different when the entry comes from a version of the app that deleted the copy first
