@@ -961,6 +961,81 @@ class ReplaceJournalTest {
         }
     }
 
+    /** Turns the record of the save of [content] into one of the oldest format, which does not say what the save found. */
+    private fun recordedTheOldWay(content: ByteArray, target: String) {
+        val data = dir.listFiles().orEmpty().single { it.name.endsWith(".data") && it.readBytes().contentEquals(content) }
+        val entry = File(dir, data.name.removeSuffix(".data") + ".journal")
+        val made = entry.lastModified()
+        entry.writeText("1\n$target\n${content.size}\nphoto.jpg")
+        assertTrue(entry.setLastModified(made))
+    }
+
+    @Test
+    fun aSaveThatDoesNotSayWhatItFoundDoesNotGoOverAPhotoAnotherSaveRecognises() {
+        val first = "the first photo with its new date".toByteArray()
+        val second = "another photo altogether with its new date".toByteArray()
+        // The other photo as its save left it: whole, and cut short.
+        for (there in listOf(second, second.copyOf(9))) {
+            for (onStart in listOf(true, false)) {
+                dir.deleteRecursively()
+                val document = savesOfTwoPhotosInOnePlace(first, second)
+                recordedTheOldWay(first, throughDocuments)
+                docs[document] = there
+                val rescued = ArrayList<String>()
+                val journal = journal(FakeSink(docs), rescue = { name, data -> rescued += String(data.readBytes()); File(temp.root, "kept_$name") })
+
+                if (onStart) {
+                    assertEquals(listOf(State.REPLACED, State.FINISHED), journal.recover().map { it.state })
+                } else {
+                    refused { journal.finish(underTheVolume) }
+                    assertArrayEquals("nothing was to be written this time", there, docs[document])
+                    journal.finish(underTheVolume) // the next attempt
+                }
+
+                assertEquals("the photo that is there was overwritten", String(second), String(docs[document]!!))
+                assertEquals(listOf(String(first)), rescued)
+                assertTrue(leftovers().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun suchASaveIsStillCompletedOverABeginningOfItsOwnContent() {
+        val first = "the first photo with its new date".toByteArray()
+        val second = "another photo altogether with its new date".toByteArray()
+        val document = savesOfTwoPhotosInOnePlace(first, second)
+        recordedTheOldWay(first, throughDocuments)
+        docs[document] = first.copyOf(9)
+        val rescueDir = temp.newFolder("recovered")
+
+        val states = journal(FakeSink(docs), rescueInto(rescueDir)).recover().map { it.state }
+
+        assertEquals(listOf(State.FINISHED, State.REPLACED), states)
+        assertArrayEquals(first, docs[document])
+        assertArrayEquals(second, File(rescueDir, "photo.jpg").readBytes())
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun amongSavesOfTwoPhotosNoneGoesOverAFileThatNeitherRecognises() {
+        val first = "the first photo with its new date".toByteArray()
+        val second = "another photo altogether with its new date".toByteArray()
+        val document = savesOfTwoPhotosInOnePlace(first, second)
+        recordedTheOldWay(first, throughDocuments)
+        val third = "a third one, which no save knows".toByteArray()
+        docs[document] = third
+        val rescued = ArrayList<String>()
+        val sink = FakeSink(docs)
+
+        val states = journal(sink, rescue = { name, data -> rescued += String(data.readBytes()); File(temp.root, "kept_$name") }).recover().map { it.state }
+
+        assertEquals(listOf(State.REPLACED, State.REPLACED), states)
+        assertEquals(0, sink.writes)
+        assertArrayEquals(third, docs[document])
+        assertEquals(listOf(String(first), String(second)), rescued)
+        assertTrue(leftovers().isEmpty())
+    }
+
     @Test
     fun twoSavesOfOnePhotoUnderItsTwoIdsAreBothCompleted() {
         val document = DocumentKey.of(underTheVolume)
