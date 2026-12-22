@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.geo.io.MediaAccess
@@ -32,7 +33,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val prefs = application.getSharedPreferences("geofinder", Context.MODE_PRIVATE)
     private val scanner = FolderScanner(application)
-    private val operations = FixOperations(application)
+    private val operations = FixOperations(application) { forgetInDuplicates(it) }
     private val diagnostics = GpsDiagnostics(application)
     private val visualDiagnostics = VisualDiagnostics(application)
 
@@ -268,7 +269,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { operations.undo(pending.written) }.also { if (it.isSuccess) forgetInDuplicates(pending.before.uri) }
+                runCatching { operations.undo(pending.written) }
             }
             outcome.fold(
                 onSuccess = { fileTime ->
@@ -301,7 +302,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         val position = index
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { runCatching(block).also { if (it.isSuccess) forgetInDuplicates(target.uri) } }
+            val outcome = withContext(Dispatchers.IO) { runCatching(block) }
             outcome.fold(
                 onSuccess = { written ->
                     val gps = written.gps
@@ -326,18 +327,21 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Has the Duplicates part read the file at [uri] again the next time it scans. It keeps what
-     * it read from a file for as long as the file's size and modification time stay as they were,
-     * and a write or an undo here gives the time back and may leave the size as it was.
+     * Has the Duplicates part read the file at [uri] again the next time it scans; false when
+     * that could not be done. It keeps what it read from a file for as long as the file's size
+     * and modification time stay as they were, and a write or an undo here gives the time back
+     * and may leave the size as it was.
+     *
+     * Called by [FixOperations] inside the write, before the time is given back, and waited
+     * for: left to this screen to do afterwards, it would not be done when the app is closed in
+     * between, and the file would then pass for the one that was read before.
      */
-    private suspend fun forgetInDuplicates(uri: Uri) {
-        try {
-            (app as PhotoCleanerApp).container.scanEngine.forget(uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Cannot drop what the Duplicates part remembers of $uri", e)
-        }
+    private fun forgetInDuplicates(uri: Uri): Boolean = try {
+        runBlocking { (app as PhotoCleanerApp).container.scanEngine.forget(uri) }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot drop what the Duplicates part remembers of $uri", e)
+        false
     }
 
     fun skip() {

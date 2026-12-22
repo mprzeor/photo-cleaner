@@ -280,9 +280,13 @@ their own, so a file that only received a position would jump to "today" – als
 Timeline corrected earlier. That is why the app reads the file's modification time right before
 the write (`FileTimes.modified`) and sets it back after the write – once the file is closed
 (`FixOperations.keepModified`). After an undo the file is byte for byte as before the write and
-gets the same time. The exception is an undo that was cut short earlier and completed without
-this screen (for example by Timeline before a write of its own): since then something may have
-been written to the file that set a time of its own, so the app leaves it alone.
+gets the same time. There are two exceptions. One is an undo that was cut short earlier and
+completed without this screen (for example by Timeline before a write of its own): since then
+something may have been written to the file that set a time of its own, so the app leaves it
+alone. The other is a video another program wrote to after the position went in: an undo puts
+back only what the write changed (see Undo below), so the file is then not the one that had the
+old time. The app tells by the file's modification time, which is no longer the one the write
+left, and leaves the time as the undo set it.
 
 This works as in Timeline: the file must lie on the device's storage or on a card (it has a
 plain path), and the app must have all-files access, which is granted from the Timeline screen.
@@ -292,9 +296,14 @@ not restored by a write that failed and was taken back, nor by the repair of an 
 write on start: the file is then as it was before, but with the time of that operation.
 
 Duplicates tells a changed file by its size and modification time, and a position write may
-leave both unchanged. So after a write and after an undo Geo deletes the file's row in the
-Duplicates cache (`ScanEngine.forget`), and the next scan reads the file afresh. Other programs
-that notice a change by the modification time (some backup tools) may miss it.
+leave the size as it was. So Geo has Duplicates drop the file's row from its cache
+(`ScanEngine.forget`), and the next scan reads the file afresh. This is done inside the write
+and the undo, before the time is given back: done afterwards, it would be skipped when the app
+is closed in between, and the old row would then pass for the file for good. When the row
+cannot be dropped, the time is not given back, and the result line says that it could not be
+kept. A Duplicates scan that is running at that moment may have read the file before the write;
+it puts nothing of that file into its cache. Other programs that notice a change by the
+modification time (some backup tools) may miss it.
 
 ### Write safety and undo
 
@@ -365,8 +374,9 @@ Every write can be reversed and is checked:
 
    A photo write that was given up: the copy of the original (or what is left of it – the
    message says which) is set aside where the user will find it; when the copy of the original
-   is damaged and the new version of the photo is whole, that is set aside too
-   (`rewritten_<name>`), because it may be the only whole copy. The place is
+   is damaged, the new version of the photo is set aside too (`rewritten_<name>`): whole, it
+   may be the only whole copy, and damaged itself, it may still hold what neither the copy nor
+   the half-written file has – the message says which of the two it is. The place is
    `Pictures/PhotoCleaner recovered` (Gallery and any file manager; on Android 9 and earlier the
    app's own `recovered` folder) – details in `docs/timeline.md`, code in `di/RecoveredFiles`.
    When they cannot be set aside there, they stay in the app until the next start. A video write
@@ -404,7 +414,11 @@ Every write can be reversed and is checked:
    before the entry was armed, then the seal goes, and only then the rest. This way an entry
    that is being removed never looks like an entry whose copy has gone missing (below) –
    killing the app at that moment does not make the next start settle once more a write that
-   was already settled.
+   was already settled. For the same reason the sweep leaves the rest of such an entry where it
+   is for as long as the seal cannot be removed. An entry whose copy has gone missing has
+   nothing to put back under the earlier name: while its seal cannot be removed it is the
+   unfinished write it was, the removal says that it failed, and the next write to the file is
+   refused.
 
    **A copy of the original that has gone missing.** An entry that was armed (it has a seal and
    a record) and no longer has the copy of the original is still an unfinished write: the file
@@ -412,8 +426,9 @@ Every write can be reversed and is checked:
    Earlier such an entry stopped counting, and the sweep on start deleted the rest – including
    the whole new version of a photo. Now it is treated like an entry with a damaged copy: a
    photo that already is the new version as a whole stays; for a half-written photo the new
-   version is set aside as `rewritten_<name>`, and the message says that the copy of the
-   original is gone; a video is completed from the new parts, provided the sample confirms that
+   version – or, when that is damaged too, what is left of it – is set aside as
+   `rewritten_<name>`, and the message says that the copy of the original is gone; a video is
+   completed from the new parts, provided the sample confirms that
    it is this video. Until it is settled nothing is written to the file. A finished (verified)
    write whose copy has gone missing needs nothing – it only loses the possibility of an undo –
    and is swept.

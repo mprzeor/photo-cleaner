@@ -112,4 +112,29 @@ class SystemTrashTest {
         assertEquals("/storage/1A2B-3C4D/DCIM/IMG_9.jpg", SystemTrash.docIdToAbsolutePath("1A2B-3C4D:DCIM/IMG_9.jpg", root))
         assertNull(SystemTrash.docIdToAbsolutePath("primary:DCIM/Camera/IMG_1.jpg", null))
     }
+
+    @Test
+    fun aFilePickedThroughTheDocumentsRootIsInTheDocumentsFolderOfThePrimaryVolume() {
+        // The storage provider offers Documents as a root of its own, and names its files "home:…".
+        // There is no volume called "home": taken for one, the path would be of no file at all,
+        // and a photo picked through that root could never be found in the media library.
+        assertEquals("$root/Documents/Scans/IMG_1.jpg", SystemTrash.docIdToAbsolutePath("home:Scans/IMG_1.jpg", root))
+        assertEquals("$root/Documents/IMG_1.jpg", SystemTrash.pathOf("com.android.externalstorage.documents|home:IMG_1.jpg", root))
+        // It is on the primary volume, so without that nothing is known of it either.
+        assertNull(SystemTrash.docIdToAbsolutePath("home:Scans/IMG_1.jpg", null))
+        // Another provider's "home" is its own business.
+        assertNull(SystemTrash.pathOf("com.example.cloud.documents|home:IMG_1.jpg", root))
+    }
+
+    @Test
+    fun aTrashedFileOfTheDocumentsRootIsLeftOutAsWell() {
+        val trashed = setOf("$root/Documents/Scans/.trashed-1767225600-IMG_1.jpg")
+        val listed = listOf(
+            image("home:Scans/.trashed-1767225600-IMG_1.jpg"),
+            image("home:Scans/IMG_2.jpg"),
+            image("primary:Scans/.trashed-1767225600-IMG_1.jpg"), // the same name outside Documents
+        )
+
+        assertEquals(listOf("home:Scans/IMG_2.jpg", "primary:Scans/.trashed-1767225600-IMG_1.jpg"), kept(listed, trashed))
+    }
 }

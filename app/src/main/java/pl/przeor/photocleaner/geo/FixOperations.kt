@@ -11,6 +11,7 @@ import pl.przeor.photocleaner.geo.meta.Parsers
 import pl.przeor.photocleaner.geo.meta.RandomAccessTarget
 import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
+import pl.przeor.photocleaner.geo.safety.BackupStore
 import pl.przeor.photocleaner.geo.safety.SafeWriter
 import pl.przeor.photocleaner.geo.scan.MediaTypes
 import pl.przeor.photocleaner.timeline.PendingWrites
@@ -33,13 +34,27 @@ import java.io.IOException
  * undo, where the app can do that (see [FileTimes]: the file has a path and the app has access
  * to all files). Elsewhere the time is left as the write set it.
  *
+ * The Duplicates part tells a file it has read by its size and that time, and a position may
+ * leave the size as it was. So before the time is given back, that part is made to forget the
+ * file ([forget]): in that order, and inside the write, so that at no point – whenever the app
+ * is closed – the file has its old time back while what was read from it before still stands.
+ * When it cannot be made to forget, the time is not given back: the stamp of the write is then
+ * what tells the file from the one that was read.
+ *
  * The Timeline part writes to the same files. Every write, undo and repair of either part holds
  * [MediaWrites], so they never overlap. What either part could not finish on a file – Timeline a
  * save, this class a write it could not take back – is settled before this class touches the file
  * (see [PendingWrites.finish]): until then the file may be incomplete, and the next start would
  * settle it over the position written here.
  */
-class FixOperations(private val context: Context) {
+class FixOperations(
+    private val context: Context,
+    /**
+     * Has the Duplicates part drop what it keeps of the file at the given address, before
+     * anything else of it is written to the cache; false when that could not be done.
+     */
+    private val forget: (Uri) -> Boolean = { true },
+) {
 
     /**
      * A finished write: the position now in the file and what takes the write back. For a video
@@ -55,7 +70,16 @@ class FixOperations(private val context: Context) {
         internal val modifiedBefore: Long? = null,
         internal val mime: String = "",
         val fileTime: FileTimes.Result? = null,
-    )
+        /** The modification time the write left the file with, once [modifiedBefore] was given back or was not; null when the app cannot tell. */
+        internal val modifiedAfter: Long? = null,
+    ) {
+        /**
+         * Whether the file – a video – still had [modifiedAfter] when [undo] first looked. Asked
+         * once: an undo that failed half-way has stamped the file itself, and is the same undo
+         * when it is tried again.
+         */
+        internal var leftAlone: Boolean? = null
+    }
 
     private val videoWritable = setOf("video/mp4", "video/quicktime", "video/3gpp")
 
@@ -97,10 +121,12 @@ class FixOperations(private val context: Context) {
      * gone: after either, the undo cannot work any more.
      *
      * Returns what became of the file's modification time, as [Written.fileTime] does; null also
-     * when the file had been put back before this was called, and its time is left alone.
+     * when the file had been put back before this was called, or has been written to by
+     * somebody else since the position went in, and its time is left alone.
      */
     fun undo(written: Written): FileTimes.Result? = MediaWrites.exclusive {
         val done = written.done
+        val uri = Uri.parse(done.entry.target)
         // An undo that failed half-way left its entry counting as an unfinished write, and that is
         // what settling the unfinished writes of this file completes – here, below, or in the
         // Timeline part before a write of its own, while this screen was not even open. The file is
@@ -110,13 +136,24 @@ class FixOperations(private val context: Context) {
         // An undo found finished here was finished some time ago. What has been written to the
         // file since – a date in the Timeline part, with a file time of its own – is not known,
         // so its time is not touched.
-        if (writer.undoFinished(done)) return@exclusive null
-        val uri = Uri.parse(done.entry.target)
+        if (writer.undoFinished(done)) {
+            forgetQuietly(uri)
+            return@exclusive null
+        }
+        // A photo is put back whole, and only while it is all the write left: nothing of anybody
+        // else's is in it afterwards. Of a video the undo puts back the ranges the write changed
+        // and nothing else, so what another program changed outside them since stays, and the
+        // file is then not the one that had the old time. Its time says so – it is no longer
+        // the one this write left – and is then not turned back. Asked before anything below
+        // writes to the file.
+        val leftAlone = done.entry.kind == BackupStore.Kind.WHOLE_FILE ||
+            (written.leftAlone ?: leftAsWritten(written.modifiedAfter, FileTimes.modified(context, uri)).also { written.leftAlone = it })
         PendingWrites.finish(context, uri)
         if (!writer.undoFinished(done)) open(uri).use { writer.undo(it, done) }
-        // The file was put back just now, with every other write kept out: it is byte for byte
-        // what it was before the position was written, so the time it had then is its own again.
-        keepModified(uri, written.mime, written.modifiedBefore)
+        // The file was put back just now, with every other write kept out. Unless somebody else
+        // wrote to it since the position went in, it is byte for byte what it was before that,
+        // so the time it had then is its own again.
+        keepModified(uri, written.mime, written.modifiedBefore.takeIf { leftAlone })
     }
 
     /**
@@ -195,16 +232,22 @@ class FixOperations(private val context: Context) {
             }
         }
         // Only now that the file is closed: closing it is what makes the provider look at it again.
-        return Written(stored, done, modifiedBefore, mime, keepModified(target.uri, mime, modifiedBefore))
+        val fileTime = keepModified(target.uri, mime, modifiedBefore)
+        return Written(stored, done, modifiedBefore, mime, fileTime, FileTimes.modified(context, target.uri))
     }
 
     /**
-     * Gives the file at [uri] the modification time it had before a write ([modifiedBefore]) and
-     * returns what became of that. Null, with nothing done, when that time is not known: the app
-     * could not tell it, for the reasons for which it cannot set one either.
+     * Called once the file at [uri] holds something else than it did – after a write and after
+     * an undo. Has the Duplicates part forget the file, then gives it the modification time it
+     * had before ([modifiedBefore]) and returns what became of that. Null, with the time left as
+     * it is, when [modifiedBefore] is: the app could not tell it, for the reasons for which it
+     * cannot set one either, or the time is not the file's own any more.
      */
     private fun keepModified(uri: Uri, mime: String, modifiedBefore: Long?): FileTimes.Result? =
-        modifiedBefore?.let { FileTimes.apply(context, uri, mime, it) }
+        timeGivenBack(forgetQuietly(uri), modifiedBefore) { FileTimes.apply(context, uri, mime, it) }
+
+    /** [forget], which must not make a write that is done and verified look failed: that would cost its undo. */
+    private fun forgetQuietly(uri: Uri): Boolean = runCatching { forget(uri) }.getOrDefault(false)
 
     /**
      * Throws when [target] holds a position the scan did not find – [found] is what the file
@@ -229,3 +272,23 @@ class FixOperations(private val context: Context) {
  * no position, or `0, 0`, which is what the scan offers to replace.
  */
 internal fun positionTheScanMissed(known: GpsData?, found: GpsData?): GpsData? = found?.takeIf { known == null && !it.isZero }
+
+/**
+ * What becomes of a file's modification time after a write or an undo: [giveBack] sets it to
+ * [modifiedBefore] and says how that went. Not asked when there is no time to give back (null),
+ * nor when the Duplicates part could not be made to forget the file ([rowDropped] is false):
+ * with the old time back, and the size as it was, what that part read from the file before
+ * would pass for the file as it is now. The time is then left as the write set it, and that is
+ * reported as a time that could not be kept.
+ */
+internal fun timeGivenBack(rowDropped: Boolean, modifiedBefore: Long?, giveBack: (Long) -> FileTimes.Result): FileTimes.Result? = when {
+    modifiedBefore == null -> null
+    !rowDropped -> FileTimes.Result.FAILED
+    else -> giveBack(modifiedBefore)
+}
+
+/**
+ * Whether a file that has the modification time [modifiedNow] is still as a write left it,
+ * with [modifiedAfter]. Not when either is unknown: nothing then says that nobody wrote to it.
+ */
+internal fun leftAsWritten(modifiedAfter: Long?, modifiedNow: Long?): Boolean = modifiedAfter != null && modifiedNow == modifiedAfter

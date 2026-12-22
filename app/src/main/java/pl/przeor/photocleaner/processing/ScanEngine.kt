@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -73,6 +75,16 @@ class ScanEngine(
     private var job: Job? = null
     val isRunning: Boolean get() = job?.isActive == true
 
+    /** Held while a scan puts rows into the cache and while [forget] takes one out, so that neither happens half-way through the other. */
+    private val cacheWrites = Mutex()
+
+    /**
+     * The files [forget] was called for since the scan now running began, by key. What that scan
+     * read of them may be of the file as it was before, so none of it goes into the cache.
+     * Only touched with [cacheWrites] held.
+     */
+    private val forgotten = HashSet<String>()
+
     fun start(treeUri: Uri, recursive: Boolean) {
         if (isRunning) return
         job = scope.launch {
@@ -109,15 +121,34 @@ class ScanEngine(
      * the modification time it had. The row kept for it is of the file as it was, and by size and
      * time – all a scan goes by – the two may no longer be told apart. Without the row the next
      * scan reads the file again.
+     *
+     * A scan that is running may have read the file before that write and not have put the row
+     * down yet. So the file is also remembered until that scan ends, and what the scan has of it
+     * is left out of the cache ([stillCurrent]) – also when it was read after the write, which
+     * costs one more read the next time. The result on screen of that scan may show the file as
+     * it was; the next scan does not.
      */
     suspend fun forget(document: Uri) {
         val key = cacheKeyOf(document.toString()) ?: return
-        dao.deleteByKeys(listOf(key))
+        cacheWrites.withLock {
+            forgotten += key
+            dao.deleteByKeys(listOf(key))
+        }
+    }
+
+    /** Puts [rows] of the scan now running into the cache, without those of files [forget] was called for meanwhile. */
+    private suspend fun persist(rows: List<ImageFeatureEntity>) {
+        cacheWrites.withLock {
+            val current = stillCurrent(rows, forgotten)
+            if (current.isNotEmpty()) dao.upsertAll(current)
+        }
     }
 
     private suspend fun runScan(treeUri: Uri, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
         _state.value = ScanState.Running(0, 0, 0, 0, "Listing files…")
+        // Whatever was written to before this point is read as it is now.
+        cacheWrites.withLock { forgotten.clear() }
         beforeScan()
 
         // This block is blocking code, which a cancelled job does not interrupt by itself: the
@@ -163,11 +194,11 @@ class ScanEngine(
                     for (item in toWrite) {
                         batch.add(item)
                         if (batch.size >= BATCH_SIZE) {
-                            dao.upsertAll(batch)
+                            persist(batch)
                             batch.clear()
                         }
                     }
-                    if (batch.isNotEmpty()) dao.upsertAll(batch)
+                    if (batch.isNotEmpty()) persist(batch)
                 }
 
                 coroutineScope {
@@ -220,6 +251,13 @@ class ScanEngine(
  */
 internal fun cacheKeyOf(document: String): String? =
     DocumentKey.parts(document)?.let { ImageEntry.keyOf(it.authority, it.documentId) }
+
+/**
+ * [rows] a scan read, without those of the files in [forgotten] (by key): another part of the
+ * app has written to them since the scan began, and the scan may have read them before that.
+ */
+internal fun stillCurrent(rows: List<ImageFeatureEntity>, forgotten: Set<String>): List<ImageFeatureEntity> =
+    if (forgotten.isEmpty()) rows else rows.filterNot { it.key in forgotten }
 
 /** What the cache already holds for the files a scan listed (see [remembered]). */
 internal class Remembered(

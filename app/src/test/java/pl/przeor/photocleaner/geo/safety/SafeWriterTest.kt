@@ -1016,17 +1016,27 @@ class SafeWriterTest {
     }
 
     @Test
-    fun `with both damaged what is left of the original is kept and the rest is not passed off as anything`() {
+    fun `with both damaged what is left of each is kept, and neither is passed off as whole`() {
+        // The photo is half-written, and each of the two may hold a part of it the other lacks.
         val file = photo()
         leftUnfinished(file, throughDcim)
+        val halfWritten = file.readBytes()
         theCopy().writeBytes(original.copyOf(100))
-        theResult().writeBytes(edited.copyOf(100))
+        theResult().writeBytes(edited.copyOf(600_000))
 
         val restored = keeping.restoreUnfinished { open(file) }.single()
 
         assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
-        assertEquals(null, restored.rewritten)
-        assertEquals(listOf("IMG_1.jpg"), recovered.list()!!.toList())
+        assertArrayEquals(halfWritten, file.readBytes())
+        assertArrayEquals(original.copyOf(100), restored.kept!!.readBytes())
+        assertArrayEquals(edited.copyOf(600_000), restored.rewritten!!.readBytes())
+        assertEquals(
+            " What is left of the copy of the original was kept as ${File(recovered, "IMG_1.jpg").path}." +
+                " What is left of the file as the write was to leave it was kept as ${File(recovered, "rewritten_IMG_1.jpg").path}.",
+            restored.note,
+        )
+        assertEquals(listOf("IMG_1.jpg", "rewritten_IMG_1.jpg"), recovered.list()!!.sorted())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
     }
 
     @Test
@@ -1122,12 +1132,53 @@ class SafeWriterTest {
     }
 
     @Test
-    fun `with the copy gone and the rewritten photo damaged there is nothing to keep, and the write is given up`() {
+    fun `with the copy gone and the rewritten photo damaged what is left of it is kept, and called no more than that`() {
+        // Damaged is not empty: it may hold the part of the photo that the half-written file lacks,
+        // and with the copy of the original gone there is nothing else that could.
         val file = photo()
         leftUnfinished(file, throughDcim)
         val halfWritten = file.readBytes()
         assertTrue(theCopy().delete())
         theResult().writeBytes(edited.copyOf(600_000))
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertArrayEquals(halfWritten, file.readBytes())
+        assertNull(restored.kept)
+        assertEquals(File(recovered, "rewritten_IMG_1.jpg"), restored.rewritten)
+        assertArrayEquals(edited.copyOf(600_000), restored.rewritten!!.readBytes())
+        assertEquals(
+            " The copy of the original is gone. What is left of the file as the write was to leave it was kept as ${File(recovered, "rewritten_IMG_1.jpg").path}.",
+            restored.note,
+        )
+        assertEquals(listOf("rewritten_IMG_1.jpg"), recovered.list()!!.toList())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+        assertTrue(keeping.restoreUnfinished { open(file) }.isEmpty())
+    }
+
+    @Test
+    fun `what is left of a damaged rewritten photo stays in the store until it can be set aside`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        assertTrue(theCopy().delete())
+        theResult().writeBytes(edited.copyOf(600_000))
+
+        val today = writer.restoreUnfinished { open(file) }.single() // nowhere to put it today
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, today.outcome)
+        assertArrayEquals(edited.copyOf(600_000), theResult().readBytes())
+        store.sweep()
+        assertArrayEquals(edited.copyOf(600_000), theResult().readBytes())
+    }
+
+    @Test
+    fun `with the copy gone and nothing kept beside it there is nothing to keep, and the write is given up`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val halfWritten = file.readBytes()
+        assertTrue(theCopy().delete())
+        assertTrue(theResult().delete())
 
         val restored = keeping.restoreUnfinished { open(file) }.single()
 
@@ -1171,7 +1222,9 @@ class SafeWriterTest {
         assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
         assertArrayEquals(halfWritten, file.readBytes())
         assertArrayEquals(damaged, restored.kept!!.readBytes())
-        assertEquals(null, restored.rewritten) // nothing vouches for it either
+        // Nothing vouches for the rewritten photo either: it is kept, and called no more than what is left of one.
+        assertArrayEquals(edited, restored.rewritten!!.readBytes())
+        assertTrue(restored.note, restored.note.endsWith(" What is left of the file as the write was to leave it was kept as ${File(recovered, "rewritten_IMG_1.jpg").path}."))
     }
 
     @Test

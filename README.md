@@ -250,10 +250,12 @@ app/src/main/java/pl/przeor/photocleaner/
   system's own confirmation. Nothing is deleted outright: the photo can be restored from the gallery's bin until
   the system empties it. It leaves the results and the cache once MediaStore says that it is in the Trash.
 - The Trash exists only in MediaStore, while the scan works on documents of the picked folder. The photo is looked
-  up there by the path of its file and by nothing else (`SystemTrash.mediaUriOf`). A photo the media library does
-  not have at that path – a folder of a cloud provider, a file that is not indexed – is not moved, and the screen
-  says so. It is never looked up by name and size: among duplicates that finds the copy in another folder. A
-  failure of the media library is reported on the screen as well.
+  up there by the path of its file and by nothing else (`SystemTrash.mediaUriOf`). A folder picked through the
+  storage provider's Documents root (document ids that begin `home:`) is the Documents folder of the primary
+  volume. A photo the media library does not have at that path – a folder of a cloud provider, a file that is not
+  indexed – is not moved, and the screen says so. It is never looked up by name and size: among duplicates that
+  finds the copy in another folder. The media library failing, or giving no answer at all, is reported as that,
+  not as a photo it does not have.
 - **Filters** (⚙ tune icon) open a bottom sheet – see below. Groups recompute live while you drag.
 
 ---
@@ -305,7 +307,11 @@ the home screen wipes the table.
 
 Geo gives a file back its modification time after it wrote a position to it, and such a write may leave the size
 as it was. Size and time then no longer tell the two versions apart, so Geo drops the row of that file
-(`ScanEngine.forget`) and the next scan reads it again.
+(`ScanEngine.forget`) and the next scan reads it again. The row goes inside the write, before the time is given
+back: closing the app in between cannot leave an old row that passes for the file, and when the row cannot be
+dropped the time is not given back. A scan that is running at that moment may have read the file before the
+write, so it puts nothing of that file into the cache (`stillCurrent`); its result on screen may still show the
+file as it was, the next scan does not.
 
 Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 photos ≈ 12 MB.
 
@@ -324,7 +330,8 @@ Rows are ~600 bytes (three 64‑bit hashes + 128 floats + metadata), so 20 000 p
 3. Misses go through a channel to `min(cores, 6)` worker coroutines running `FeatureExtractor`. Each file is read
    through `MediaWrites.reading`: Geo and Timeline may be writing to it at that moment, and a read that a write
    came across is done again instead of being cached.
-4. Results stream to a writer coroutine that upserts in batches of 32.
+4. Results stream to a writer coroutine that upserts in batches of 32, without the files Geo wrote to since the
+   scan began (`ScanEngine.forget`).
 5. Progress (`ScanState.Running`) is published after every image; `ScanState.Done` carries the feature list.
 6. `ResultsViewModel` combines that list with the debounced `MatchSettings` and runs `DuplicateGrouper`
    with `mapLatest`, so dragging a slider cancels stale computations.

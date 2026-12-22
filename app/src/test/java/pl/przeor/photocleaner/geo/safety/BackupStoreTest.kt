@@ -657,6 +657,66 @@ class BackupStoreTest {
     }
 
     @Test
+    fun `an entry that lost its backup is not removed while its seal will not go`() {
+        // It has no backup to put beside the seal, which is all that tells an entry on its way
+        // out from one that lost its backup. So it is still an unfinished write, and saying
+        // that it was removed would let the next write to its file through.
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        val seal = File(dir, "${entry.id}.seal")
+        assertTrue(entry.data.delete())
+        assertTrue(seal.delete() && File(seal, "stuck").mkdirs())
+
+        assertFalse(store.discard(entry))
+
+        assertEquals(listOf("meta", "new", "seal"), parts())
+        assertEquals(entry.id, BackupStore(dir).interrupted().single().id)
+        // Once the seal goes, so does the entry.
+        assertTrue(File(seal, "stuck").delete())
+        assertTrue(store.discard(entry))
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `a sweep leaves an entry on its way out as it is while its seal will not go`() {
+        // What [discard] left: the backup under its staged name beside a seal that would not
+        // go. Taking the rest away file by file could remove that backup before the record, and
+        // a kill between the two would leave an entry that reads as one that lost its backup.
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        val seal = File(dir, "${entry.id}.seal")
+        val itsContent = seal.readBytes()
+        assertTrue(seal.delete() && File(seal, "stuck").mkdirs())
+        assertTrue(store.discard(entry))
+        assertEquals(listOf("meta", "new", "part", "seal"), parts())
+
+        BackupStore(dir).sweep()
+        BackupStore(dir).sweep()
+
+        assertEquals(listOf("meta", "new", "part", "seal"), parts())
+        assertTrue(BackupStore(dir).interrupted().isEmpty())
+
+        // The same for the undo copy of a verified write, which a sweep disarms itself.
+        val verified = sealed(store).also { store.commit(it) }
+        val itsSeal = File(dir, "${verified.id}.seal")
+        assertTrue(itsSeal.delete() && File(itsSeal, "stuck").mkdirs())
+        BackupStore(dir).sweep()
+        BackupStore(dir).sweep()
+        assertEquals(
+            listOf("done", "meta", "new", "part", "seal"),
+            dir.list()!!.filter { it.startsWith(verified.id) }.map { it.substringAfter('.') }.sorted(),
+        )
+        assertTrue(BackupStore(dir).interrupted().isEmpty())
+
+        // With the seals able to go, everything does.
+        assertTrue(File(seal, "stuck").delete() && seal.delete())
+        seal.writeBytes(itsContent)
+        assertTrue(File(itsSeal, "stuck").delete())
+        BackupStore(dir).sweep()
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
     fun `an entry that was never armed is not one that lost its backup`() {
         // Killed between the two steps of arming: the seal is down, the backup still under its staged name.
         val store = BackupStore(dir)

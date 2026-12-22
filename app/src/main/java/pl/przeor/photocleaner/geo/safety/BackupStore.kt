@@ -266,6 +266,8 @@ class BackupStore(private val dir: File) {
      * Removes [entry]. False, and everything but the backup stays, when the backup cannot be
      * removed: an entry that kept its backup and lost its mark would read as an unfinished write,
      * and one that lost its seal as one of an earlier version of the app that needs no checking.
+     * False as well for an entry without a backup whose seal cannot be removed: it reads as an
+     * unfinished write as much as before.
      */
     fun discard(entry: Entry): Boolean = discard(entry.id)
 
@@ -275,11 +277,14 @@ class BackupStore(private val dir: File) {
         // what an entry looks like that has lost its backup ([Listing.wasArmed]) – and a kill at
         // that moment would have the next start settle, once more, a write that was settled.
         val data = File(dir, "$id.data")
-        if (data.exists() && !data.renameTo(File(dir, "$id.part"))) return false
+        val disarmed = File(dir, "$id.part")
+        if (data.exists() && !data.renameTo(disarmed)) return false
         // Then the seal, which an entry without a backup is known by. While it will not go the
-        // rest stays too: the disarmed backup beside it is what says that this was no loss.
+        // rest stays too: the disarmed backup beside it is what says that this was no loss. An
+        // entry that had lost its backup has none to say so, and with its seal it is the
+        // unfinished write it was: it has not been removed, and the caller is told.
         val seal = File(dir, "$id.seal")
-        if (seal.exists() && !seal.delete()) return true
+        if (seal.exists() && !seal.delete()) return disarmed.exists()
         for (part in PARTS) File(dir, "$id.$part").delete()
         return true
     }
@@ -352,6 +357,10 @@ class BackupStore(private val dir: File) {
             // before it would read as an unfinished one if the app were killed in between, and be
             // taken back on the next start. So the mark also stays when the backup will not go.
             if (!discard(id)) continue
+            // A seal that would not go keeps the rest in its place (see [discard]). Taken away
+            // here, one file after another, the disarmed backup could go before the record, and
+            // a kill between the two would leave the look of an entry that lost its backup.
+            if (File(dir, "$id.seal").exists()) continue
             // And whatever else was found under that id: a record or a seal cut short in the writing.
             listing.parts(id).forEach { it.delete() }
         }

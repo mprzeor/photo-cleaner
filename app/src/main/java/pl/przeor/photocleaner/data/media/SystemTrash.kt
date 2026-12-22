@@ -7,10 +7,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.IOException
 
 /** Helpers around the system (MediaStore) Trash that gallery apps show as the bin. */
 object SystemTrash {
     private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+
+    /** The folder of the primary volume that the storage provider also offers as a root of its own, with ids that begin `home:`. */
+    private const val DOCUMENTS = "Documents"
 
     /**
      * Absolute paths of every image currently in the system Trash, as the files are on disk: the
@@ -81,13 +85,17 @@ object SystemTrash {
      * file that is about to be moved to the Trash. An item that merely has its name and size is,
      * among duplicates, most likely the copy in another folder. Null as well on a device that
      * predates the Trash (Android < 11).
+     *
+     * Throws when the media library gives no answer at all: that says nothing about the photo,
+     * and must not be told to the user as a photo the library does not have.
      */
     fun mediaUriOf(resolver: ContentResolver, key: String): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val path = pathOf(key) ?: return null
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        return resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DATA}=?", arrayOf(path), null)
-            ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+        val found = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DATA}=?", arrayOf(path), null)
+            ?: throw IOException("the media library did not answer, try again")
+        return found.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null }
     }
 
     /**
@@ -103,13 +111,16 @@ object SystemTrash {
 
     /**
      * Best-effort absolute path for a SAF document id such as "primary:DCIM/x.jpg";
-     * [primaryRoot] is where the primary volume is, null when that is not known.
+     * [primaryRoot] is where the primary volume is, null when that is not known. An id that
+     * begins `home:` is of a file reached through the provider's Documents root, which is the
+     * Documents folder of the primary volume and not a volume called "home".
      */
     fun docIdToAbsolutePath(docId: String, primaryRoot: String? = primaryStorageRoot()): String? {
         val volume = docId.substringBefore(':')
         val relativePath = docId.substringAfter(':', "")
         return when (volume) {
             "primary" -> primaryRoot?.let { "$it/$relativePath" }
+            "home" -> primaryRoot?.let { "$it/$DOCUMENTS/$relativePath" }
             else -> "/storage/$volume/$relativePath"
         }
     }
