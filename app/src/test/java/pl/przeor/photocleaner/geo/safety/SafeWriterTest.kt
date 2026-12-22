@@ -247,6 +247,20 @@ class SafeWriterTest {
     // ---- what a write left unfinished, before the next write to that file ---------------------------
 
     @Test
+    fun `an unfinished write to a file of Documents is found under the other id of that file`() {
+        // The storage provider has two: which one an address holds depends on where the folder was picked.
+        val file = photo()
+        leftUnfinished(file, "$storage/tree/home%3AScans/document/home%3AScans%2FIMG_1.jpg")
+        val underTheVolume = "$storage/tree/primary%3ADocuments/document/primary%3ADocuments%2FScans%2FIMG_1.jpg"
+
+        assertTrue("the next write would go over a half-written file", writer.hasUnfinished(underTheVolume))
+        withTarget(file) { writer.finishUnfinished(it, underTheVolume) }
+
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
+    @Test
     fun `an unfinished write is taken back before the next write, through whichever folder that comes`() {
         val file = photo()
         leftUnfinished(file, throughDcim)
@@ -289,13 +303,13 @@ class SafeWriterTest {
      * Two writes to one file, both left unfinished by the writer itself, with everything it keeps
      * for each: the second found the file as the first left it, and was cut short as well.
      */
-    private fun twoUnfinishedWrites(file: File) {
-        leftUnfinished(file, throughDcim)
+    private fun twoUnfinishedWrites(file: File, firstAddress: String = throughDcim, secondAddress: String = throughCamera) {
+        leftUnfinished(file, firstAddress)
         val asTheFirstLeftIt = file.readBytes()
         Thread.sleep(3) // the copies are told apart by the time in their names
         failure {
             withTarget(file) { target ->
-                writer.replace(Flaky(target, budget = 200_000, heals = false), throughCamera, file.name) { temp.newFile().also { it.writeBytes(another) } }
+                writer.replace(Flaky(target, budget = 200_000, heals = false), secondAddress, file.name) { temp.newFile().also { it.writeBytes(another) } }
             }
         }
         val (first, second) = store.interrupted()
@@ -320,6 +334,22 @@ class SafeWriterTest {
         assertEquals(listOf<Exception?>(null, null), restored.map { it.failure })
         assertArrayEquals("the file is as the first write left it, not as it was", original, file.readBytes())
         assertTrue(store.interrupted().isEmpty())
+    }
+
+    @Test
+    fun `it waits as well when the two were made under the two ids of a file of Documents`() {
+        val file = photo()
+        twoUnfinishedWrites(file, "$storage/document/home%3AIMG_1.jpg", "$storage/document/primary%3ADocuments%2FIMG_1.jpg")
+        val damaged = file.readBytes()
+
+        var opened = 0
+        val today = writer.restoreUnfinished { if (++opened == 1) throw IOException("busy") else open(file) }
+
+        assertEquals(listOf("busy"), today.map { it.failure?.message })
+        assertEquals("the earlier one was not left alone", 1, opened)
+        assertArrayEquals(damaged, file.readBytes())
+        assertEquals(listOf<Exception?>(null, null), writer.restoreUnfinished { open(file) }.map { it.failure })
+        assertArrayEquals(original, file.readBytes())
     }
 
     @Test

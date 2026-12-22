@@ -642,12 +642,57 @@ class BackupStoreTest {
     }
 
     @Test
-    fun `an entry that lost its backup and its record can be of no use, and is swept`() {
+    fun `an entry that lost its backup and its record is kept and counted, and holds nobody up`() {
+        // Nobody can tell which file it was about. But what it was to leave there may be the only whole photo.
         val store = BackupStore(dir)
         val entry = sealed(store)
         assertTrue(entry.data.delete() && File(dir, "${entry.id}.meta").delete())
 
-        assertTrue(store.interrupted().isEmpty())
+        assertTrue("it may be about any file, and will never say which", store.interrupted().isEmpty())
+        assertEquals(1, store.unreadable())
+        store.sweep()
+
+        assertEquals(listOf("new", "seal"), parts())
+        assertArrayEquals(result, entry.result.readBytes())
+    }
+
+    @Test
+    fun `a seal with nothing beside it is of no use, and is swept`() {
+        // What a sweep of an earlier version could leave when the app was closed half-way through it.
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        assertTrue(entry.data.delete() && entry.result.delete() && File(dir, "${entry.id}.meta").delete())
+
+        assertEquals(0, store.unreadable())
+        store.sweep()
+
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `an entry in quarantine stays when its backup and its record are gone`() {
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        assertTrue(store.quarantine(entry))
+        assertTrue(entry.data.delete() && File(dir, "${entry.id}.meta").delete())
+
+        repeat(2) {
+            assertEquals("it was given up, and said to be", 0, BackupStore(dir).unreadable())
+            BackupStore(dir).sweep()
+            assertEquals(listOf("held", "new", "seal"), parts())
+        }
+        assertArrayEquals(result, entry.result.readBytes())
+    }
+
+    @Test
+    fun `without a record an entry on its way out is swept, and so is a verified one`() {
+        val store = BackupStore(dir)
+        val onItsWayOut = sealed(store)
+        assertTrue(onItsWayOut.data.renameTo(File(dir, "${onItsWayOut.id}.part")) && File(dir, "${onItsWayOut.id}.meta").delete())
+        val verified = sealed(store)
+        store.commit(verified)
+        assertTrue(verified.data.delete() && File(dir, "${verified.id}.meta").delete())
+
         assertEquals(0, store.unreadable())
         store.sweep()
 

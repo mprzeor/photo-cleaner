@@ -377,10 +377,11 @@ class BackupStore(private val dir: File) {
     }
 
     /**
-     * How many complete backups of unfinished writes have a record that cannot be read, so that
-     * nobody can tell which file they belong to. That file may be half-written and the backup may
-     * be the only whole copy of it, so it is kept: a record that failed to load once (the storage
-     * was busy, the read failed) may load the next time.
+     * How many unfinished writes have a record that cannot be read or is gone, so that nobody can
+     * tell which file they are about. That file may be half-written, and the backup – or, when
+     * that is gone, what is kept beside it – may be the only whole copy of it, so it is kept: a
+     * record that failed to load once (the storage was busy, the read failed) may load the next
+     * time.
      */
     fun unreadable(): Int {
         val listing = try {
@@ -414,9 +415,13 @@ class BackupStore(private val dir: File) {
          * The entry was armed, so its file may have been written to. Its backup is there – or
          * is gone, and nothing says that it was taken away on purpose: the seal put down on
          * arming is still in place, and the backup is not back under its staged name, where
-         * [discard] puts it first. Such an entry needs its record to be of any use.
+         * [discard] puts it first. That holds with the record gone too: nobody can tell then
+         * which file it was about, but what the write was to leave in it may still be the only
+         * whole photo there is, and is not to be thrown away for that. A seal with nothing else
+         * beside it is of no use to anybody: nothing is left of the photo, nor of its name.
          */
-        fun wasArmed(id: String): Boolean = has(id, "data") || (has(id, "seal") && has(id, "meta") && !has(id, "part"))
+        fun wasArmed(id: String): Boolean =
+            has(id, "data") || (has(id, "seal") && !has(id, "part") && (has(id, "meta") || has(id, "new")))
         fun isCommitted(id: String): Boolean = "$id.done" in marks
         fun isQuarantined(id: String): Boolean = "$id.held" in marks
 

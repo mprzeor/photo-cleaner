@@ -32,6 +32,55 @@ class DocumentKeyTest {
     }
 
     @Test
+    fun `a file of Documents is one document under both ids the storage provider has for it`() {
+        // Geo was pointed at Documents in the picker's side bar, Timeline or Duplicates at the phone's storage.
+        val throughDocuments = "$storage/tree/home%3A/document/home%3AScans%2Fa.jpg"
+        val throughStorage = "$storage/tree/primary%3A/document/primary%3ADocuments%2FScans%2Fa.jpg"
+
+        assertTrue(DocumentKey.same(throughDocuments, throughStorage))
+        assertEquals("document:com.android.externalstorage.documents:primary:Documents/Scans/a.jpg", DocumentKey.of(throughDocuments))
+        assertTrue(DocumentKey.same("$storage/document/home%3A", "$storage/document/primary%3ADocuments"))
+        // The address itself still says what it says: that is what the file is opened by.
+        assertEquals("home:Scans/a.jpg", DocumentKey.parts(throughDocuments)!!.documentId)
+    }
+
+    @Test
+    fun `the storage of another profile has the same two ids, and files of its own`() {
+        val theirs = "content://10@com.android.externalstorage.documents"
+
+        assertTrue(DocumentKey.same("$theirs/document/home%3Aa.jpg", "$theirs/document/primary%3ADocuments%2Fa.jpg"))
+        assertFalse(DocumentKey.same("$theirs/document/home%3Aa.jpg", "$storage/document/home%3Aa.jpg"))
+        assertFalse(DocumentKey.same("$theirs/document/home%3Aa.jpg", "$storage/document/primary%3ADocuments%2Fa.jpg"))
+    }
+
+    @Test
+    fun `by the id in its address a file of Documents is two, and any other file is what it always is`() {
+        assertNotEquals(DocumentKey.asAddressed("$storage/document/home%3Aa.jpg"), DocumentKey.asAddressed("$storage/document/primary%3ADocuments%2Fa.jpg"))
+        assertEquals(DocumentKey.asAddressed("$storage/tree/home%3A/document/home%3Aa.jpg"), DocumentKey.asAddressed("$storage/document/home%3aa.jpg"))
+        for (address in listOf(throughDcim, throughCamera, onItsOwn, "content://docs/photo.jpg")) {
+            assertEquals(DocumentKey.of(address), DocumentKey.asAddressed(address))
+        }
+    }
+
+    @Test
+    fun `nothing else is taken for a file of Documents`() {
+        val throughDocuments = "$storage/document/home%3AScans%2Fa.jpg"
+
+        for (other in listOf(
+            "$storage/document/primary%3AScans%2Fa.jpg", // outside Documents
+            "$storage/document/primary%3ADocuments%2Fa.jpg",
+            "$storage/document/primary%3ADocumentsScans%2Fa.jpg",
+            "$storage/document/1A2B-3C4D%3ADocuments%2FScans%2Fa.jpg", // Documents of a card
+            "content://com.example.cloud.documents/document/home%3AScans%2Fa.jpg",
+        )) {
+            assertFalse(other, DocumentKey.same(throughDocuments, other))
+        }
+        // Another provider's "home", and a volume whose name merely begins like it.
+        assertEquals("home:Scans/a.jpg", DocumentKey.oneId("com.example.cloud.documents", "home:Scans/a.jpg"))
+        assertEquals("homestead:a.jpg", DocumentKey.oneId(DocumentKey.STORAGE, "homestead:a.jpg"))
+    }
+
+    @Test
     fun `an address of another shape gives neither`() {
         for (address in listOf(
             "$storage/tree/primary%3ADCIM",

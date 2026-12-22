@@ -120,6 +120,19 @@ class RememberedTest {
     }
 
     @Test
+    fun `a file of Documents has one key under both its ids`() {
+        // Written to through one of them and scanned through the other: with a key for each, the
+        // row of the file as it was would stay, and pass for the file once it has its time back.
+        val authority = "com.android.externalstorage.documents"
+        val key = ImageEntry.keyOf(authority, "primary:Documents/Scans/a.jpg")
+
+        assertEquals("$authority|primary:Documents/Scans/a.jpg", key)
+        assertEquals("what a scan of the Documents root gives it", key, ImageEntry.keyOf(authority, "home:Scans/a.jpg"))
+        assertEquals(key, cacheKeyOf("$storage/tree/home%3A/document/home%3AScans%2Fa.jpg"))
+        assertEquals(key, cacheKeyOf("$storage/tree/primary%3ADocuments/document/primary%3ADocuments%2FScans%2Fa.jpg"))
+    }
+
+    @Test
     fun `the same id at another provider is another file`() {
         assertEquals(
             "com.example.cloud.documents|primary:DCIM/a.jpg",

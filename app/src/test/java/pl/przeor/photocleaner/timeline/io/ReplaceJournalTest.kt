@@ -883,6 +883,70 @@ class ReplaceJournalTest {
         assertTrue(journal(FakeSink(docs)).recover().isEmpty())
     }
 
+    // A file of Documents under the two ids the storage provider has for it.
+    private val throughDocuments = "$storage/tree/home%3A/document/home%3AIMG_1.jpg"
+    private val underTheVolume = "$storage/tree/primary%3A/document/primary%3ADocuments%2FIMG_1.jpg"
+
+    @Test
+    fun anUnfinishedSaveOfAFileOfDocumentsIsFoundUnderItsOtherId() {
+        val document = DocumentKey.of(underTheVolume)
+        docs[document] = old
+        failTwice(new, target = throughDocuments)
+
+        journal(FakeSink(docs)).finish(underTheVolume)
+
+        assertArrayEquals(new, docs[document])
+        assertTrue(leftovers().isEmpty())
+    }
+
+    /**
+     * What an earlier version of the app could leave, for which the two ids were two files: a
+     * save of one photo, unfinished, and one of another photo that was put in its place
+     * meanwhile. By now the first photo is back. Returns the document.
+     */
+    private fun savesOfTwoPhotosInOnePlace(first: ByteArray, second: ByteArray): String {
+        val document = DocumentKey.of(underTheVolume)
+        docs[document] = old
+        failTwice(first, target = throughDocuments)
+        docs[document] = "another photo altogether, put there since".toByteArray()
+        failTwice(second, target = underTheVolume)
+        age(first, 1_000_000L)
+        age(second, 2_000_000L)
+        docs[document] = old
+        return document
+    }
+
+    @Test
+    fun aSaveMadeUnderTheOtherIdDoesNotVouchForOneOfAnotherPhoto() {
+        val first = "the first photo with its new date".toByteArray()
+        val second = "another photo altogether with its new date".toByteArray()
+        val document = savesOfTwoPhotosInOnePlace(first, second)
+        val rescueDir = temp.newFolder("recovered")
+
+        val states = journal(FakeSink(docs), rescueInto(rescueDir)).recover().map { it.state }
+
+        assertEquals(listOf(State.FINISHED, State.REPLACED), states)
+        assertArrayEquals("the first photo was overwritten with the other one", first, docs[document])
+        assertArrayEquals(second, File(rescueDir, "photo.jpg").readBytes())
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun norDoesItBeforeTheNextWrite() {
+        val first = "the first photo with its new date".toByteArray()
+        val second = "another photo altogether with its new date".toByteArray()
+        val document = savesOfTwoPhotosInOnePlace(first, second)
+        val rescued = ArrayList<ByteArray>()
+        val journal = journal(FakeSink(docs), rescue = { name, data -> rescued += data.readBytes(); File(temp.root, "${rescued.size}_$name") })
+
+        assertTrue(runCatching { journal.finish(underTheVolume) }.isFailure)
+
+        assertArrayEquals(old, docs[document])
+        assertEquals(listOf(String(first), String(second)), rescued.map { String(it) })
+        journal.finish(underTheVolume) // and nothing is in the way any more
+        assertArrayEquals(old, docs[document])
+    }
+
     @Test
     fun aLaterSaveWaitsWhileAnEarlierOneOfTheSameDocumentCannotBeCompleted() {
         val first = "first unfinished save".toByteArray()

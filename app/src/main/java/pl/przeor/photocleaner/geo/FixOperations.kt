@@ -201,7 +201,7 @@ class FixOperations(
         val unreadable = store.unreadable()
         if (unreadable > 0) {
             notes += (if (unreadable == 1) "The record of an interrupted write cannot be read" else "The records of $unreadable interrupted writes cannot be read") +
-                ", so the app cannot tell which file to put back. The safety copy is kept and the app tries again the next time it starts."
+                ", so the app cannot tell which file to put back. What was saved is kept and the app tries again the next time it starts."
         }
         store.sweep()
         notes

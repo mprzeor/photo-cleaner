@@ -40,7 +40,8 @@ Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPi
   that a write came across is done again, and what it gave is not kept. What either function could not finish on a file – for Timeline a
   whole-file save or an in-place write that was cut short, for Geo a write it could not take
   back – is settled before either function writes to that file again
-  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through
+  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through, and
+  under whichever of the two ids the storage provider has for a file of Documents
   (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
   longer holds what the write left in it – for example a Geo undo after Timeline changed the
   date of the same photo. What the write left is more than the bytes it changed. Where Geo
@@ -299,7 +300,10 @@ Loose preset.
 ### Cache
 
 Room table `image_features`, one row per file keyed by `<authority>|<documentId>` (so it survives picking a
-different parent folder). A row is reused when `size` and `lastModified` are unchanged; otherwise the file is
+different parent folder). A file of the Documents folder has two document ids – `home:…` and
+`primary:Documents/…`, depending on where in the picker its folder was chosen – and one key, the latter
+(`DocumentKey.oneId`). A row an earlier version kept under `home:…` is never read again and stays until
+"Clear cache". A row is reused when `size` and `lastModified` are unchanged; otherwise the file is
 re‑analysed. Unreadable files are stored as `failed = true` so they aren't retried every scan; a scan that takes
 such a row from the cache still counts the file among the unreadable ones (`remembered` in `ScanEngine.kt`), so the
 number does not drop to zero on the second scan. Moving photos to the Trash removes their rows; "Clear cache" on

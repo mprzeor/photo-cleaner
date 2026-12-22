@@ -4,12 +4,13 @@ import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import pl.przeor.photocleaner.di.DocumentKey
 import pl.przeor.photocleaner.di.FolderListing
 import java.util.concurrent.CancellationException
 
 /** One image file found inside the selected folder. */
 class ImageEntry(
-    /** `<authority>|<documentId>` – independent of which parent folder was picked. */
+    /** `<authority>|<documentId>` – independent of which parent folder was picked, and the same for the two ids a file of Documents has ([DocumentKey.oneId]). */
     val key: String,
     val uri: Uri,
     val name: String,
@@ -19,7 +20,7 @@ class ImageEntry(
 ) {
     companion object {
         /** The [key] of the document with the id [documentId] at the provider [authority]. */
-        fun keyOf(authority: String, documentId: String): String = "$authority|$documentId"
+        fun keyOf(authority: String, documentId: String): String = "$authority|${DocumentKey.oneId(authority, documentId)}"
     }
 }
 

@@ -204,7 +204,7 @@ class ReplaceJournal(
         }
         if (saves.isEmpty()) return
         val ours = try {
-            stillOurs(target, saves)
+            saves.groupBy { DocumentKey.asAddressed(it.entry.target) }.values.all { stillOurs(target, it) }
         } catch (e: Exception) {
             throw unfinished(e)
         }
@@ -313,8 +313,9 @@ class ReplaceJournal(
         }
 
         // Whether a document still holds what its unfinished saves found or left there is asked
-        // once, before the first of them changes it.
-        val ofDocument = saves.groupBy { DocumentKey.of(it.entry.target) }
+        // once, before the first of them changes it. Only saves made under one id speak for each
+        // other (see [stillOurs]).
+        val ofOneId = saves.groupBy { DocumentKey.asAddressed(it.entry.target) }
         val ours = HashMap<String, Boolean>()
         // Saves that are in the document now. Their entries go only when every save of that
         // document is settled: should this be cut short between two of them, the later one is
@@ -340,7 +341,8 @@ class ReplaceJournal(
                 }
             }
             try {
-                if (ours.getOrPut(document) { stillOurs(entry.target, ofDocument.getValue(document)) }) {
+                val addressed = DocumentKey.asAddressed(entry.target)
+                if (ours.getOrPut(addressed) { stillOurs(entry.target, ofOneId.getValue(addressed)) }) {
                     apply(entry.target, save.data)
                     completed += save
                     results += Recovered(entry.name, Recovered.State.FINISHED)
@@ -379,7 +381,11 @@ class ReplaceJournal(
     /**
      * True when the document [target] still holds what one of [saves], the unfinished saves of it,
      * found or left there (see [recognises]). With several of them it may be any: each began from
-     * what the one before it left. A save recorded by an earlier version of the app does not say
+     * what the one before it left. That is so because an unfinished save is completed before the
+     * next one is made – which an earlier version of the app did not do for a file of Documents
+     * that the next one reached under its other id ([DocumentKey.oneId]). Another photo may have
+     * been put there between two such saves, so [saves] are to be of one id
+     * ([DocumentKey.asAddressed]). A save recorded by an earlier version of the app does not say
      * what it found, and is taken at its word.
      */
     private fun stillOurs(target: String, saves: List<Save>): Boolean = saves.any { save ->

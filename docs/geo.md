@@ -345,8 +345,8 @@ Every write can be reversed and is checked:
 
    **When the store of copies itself cannot be read.** A complete copy of an unfinished write is
    not deleted even when its record (which file it belongs to) cannot be read; the app says so.
-   It tells two cases apart. A record that is damaged for good says nothing and holds nobody up:
-   the copy stays and is reported on every start. A record that cannot be read *right now* (a
+   It tells two cases apart. A record that is damaged for good, or gone, says nothing and holds
+   nobody up: the copy stays and is reported on every start. A record that cannot be read *right now* (a
    read error) may belong to any file, so until it can be read no write – of a position or of a
    date – is made, and earlier unfinished writes wait with it (later ones are taken back as
    usual). The same goes when the whole folder of copies cannot be listed: it is then not taken
@@ -431,8 +431,8 @@ Every write can be reversed and is checked:
    unfinished write it was, the removal says that it failed, and the next write to the file is
    refused – unless the write was given up and the entry is in quarantine.
 
-   **A copy of the original that has gone missing.** An entry that was armed (it has a seal and
-   a record) and no longer has the copy of the original is still an unfinished write: the file
+   **A copy of the original that has gone missing.** An entry that was armed (it has a seal)
+   and no longer has the copy of the original is still an unfinished write: the file
    may be half-written, and what lies beside the copy may be the only thing that can repair it.
    Earlier such an entry stopped counting, and the sweep on start deleted the rest – including
    the whole new version of a photo. Now it is treated like an entry with a damaged copy: a
@@ -450,6 +450,10 @@ Every write can be reversed and is checked:
    setting the new version of a photo aside would show it in the gallery. So neither is done:
    the entry goes into quarantine, the file is left untouched, and the message asks to check it.
    A photo that already is the new version as a whole stays, as above.
+   When the record has gone missing as well, nobody can tell which file the entry is about, so
+   there is nothing to settle – but what is left of it stays and is reported, like a copy whose
+   record cannot be read: the new version in it may be the only whole photo. When not even that
+   is left, only the seal, the entry is swept.
    When the copy of a write cannot be removed after the write was taken back, the next write to
    that file is refused – otherwise the next start would take the "unfinished" write back once
    more, over what is written now.
@@ -494,7 +498,8 @@ Every write can be reversed and is checked:
    the original would wait in Geo and overwrite, on the next start, the change made in
    Timeline. The file is recognised whichever picked folder it is opened through
    (`di/DocumentKey`): the same photo opened through `DCIM` and through `DCIM/Camera` has two
-   different addresses. When settling fails, nothing is written.
+   different addresses, and a file of the Documents folder even has two ids at the storage
+   provider (`home:…` and `primary:Documents/…`). When settling fails, nothing is written.
 7. **One write at a time.** Every write, undo and start-up repair – in Geo and in Timeline –
    runs under one lock (`di/MediaWrites`), so a write started in one function will not meet a
    write of the other one on the same file.
