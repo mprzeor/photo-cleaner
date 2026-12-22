@@ -303,8 +303,8 @@ class BackupStore(private val dir: File) {
      * Takes [entry] out of the unfinished writes without deleting any of it: for a backup that
      * cannot be used as things are – its file is no longer recognised, or a part of it is
      * damaged – and that may still be all there is to put that file right by other means. The
-     * newest [MAX_QUARANTINED] of them are kept (see [sweep]). False when that could not be put
-     * down; the entry then stays an unfinished write.
+     * newest [MAX_QUARANTINED] of them are kept, and every one that has lost its backup (see
+     * [sweep]). False when that could not be put down; the entry then stays an unfinished write.
      */
     fun quarantine(entry: Entry): Boolean = try {
         entry.hold.createNewFile()
@@ -351,7 +351,9 @@ class BackupStore(private val dir: File) {
      * what is left of an entry that lost its backup while its write was unfinished. That is
      * decided from one look at the folder and without reading a record: one that reads on one
      * attempt and not on the next cannot make a backup look unneeded. Of the entries in
-     * [quarantine] the newest stay.
+     * [quarantine] the newest stay. One that has lost its backup stays however old it is, and
+     * takes no place from the others: what the write was to leave may be the only whole copy of
+     * its photo.
      */
     fun sweep() {
         val listing = try {
@@ -359,8 +361,10 @@ class BackupStore(private val dir: File) {
         } catch (e: IOException) {
             return
         }
-        val quarantined = listing.ids.filter { listing.wasArmed(it) && listing.isQuarantined(it) && !listing.isCommitted(it) }
-            .sortedDescending().take(MAX_QUARANTINED).toSet()
+        val (withoutBackup, others) = listing.ids
+            .filter { listing.wasArmed(it) && listing.isQuarantined(it) && !listing.isCommitted(it) }
+            .partition { !listing.has(it, "data") && listing.has(it, "new") }
+        val quarantined = withoutBackup.toSet() + others.sortedDescending().take(MAX_QUARANTINED)
         for (id in listing.ids) {
             if (listing.isUnfinished(id) || id in quarantined) continue // protects a file, or is all that is left of one
             // The backup is taken out first, as in [discard]. A verified write whose mark went

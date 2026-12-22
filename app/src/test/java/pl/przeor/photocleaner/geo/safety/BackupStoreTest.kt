@@ -394,6 +394,27 @@ class BackupStoreTest {
     }
 
     @Test
+    fun `one that lost its backup stays however many newer ones there are, and takes no place from them`() {
+        val store = BackupStore(dir)
+        dir.mkdirs()
+        fun held(n: Int, vararg parts: String): String = String.format("%013d-quarant%02d", n, n).also { id ->
+            File(dir, "$id.meta").writeText("format=2\ntarget=t\nname=n\nkind=WHOLE_FILE\n")
+            for (part in parts) File(dir, "$id.$part").writeBytes(result)
+            File(dir, "$id.held").writeBytes(byteArrayOf())
+        }
+        val onlyCopies = listOf(held(1, "seal", "new"), held(2, "seal", "new"))
+        val nothingLeft = held(3, "seal") // no photo in it: this one goes by its age, as any other
+        val others = (4..24).map { held(it, "seal", "data", "new") }
+
+        store.sweep()
+
+        val kept = dir.list()!!.filter { it.endsWith(".held") }.map { it.removeSuffix(".held") }.sorted()
+        assertEquals(onlyCopies + others.takeLast(20), kept)
+        assertFalse(nothingLeft in kept)
+        for (id in onlyCopies) assertArrayEquals(result, File(dir, "$id.new").readBytes())
+    }
+
+    @Test
     fun `an entry that cannot be marked stays an unfinished write`() {
         val store = BackupStore(dir)
         val entry = armed(store)

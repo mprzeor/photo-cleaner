@@ -388,10 +388,11 @@ Every write can be reversed and is checked:
    that was given up: the saved parts are of no use to the user by themselves, but they may be
    the only trace of the original header, so they are not deleted – the entry goes into
    quarantine in the app's private folder (it stays on disk, is no longer an unfinished write
-   and blocks nothing; the 20 newest are kept). An entry of a photo goes there too when the
-   write was given up but the entry cannot be removed: left as it was, it would be given up
-   again on every start and before every write, each time with another copy for the user. When it
-   cannot even be put in quarantine, the write stays unfinished and the earlier ones wait; the
+   and blocks nothing; the 20 newest are kept, and besides them every one that has lost its copy
+   of the original: the new version in it may be the only whole photo). An entry of a photo goes
+   there too when the write was given up but the entry cannot be removed: left as it was, it
+   would be given up again on every start and before every write, each time with another copy for
+   the user. When it cannot even be put in quarantine, the write stays unfinished and the earlier ones wait; the
    message still says where the copies are.
 
    **A file deleted after an interrupted write.** A file that cannot be opened is as a rule only
