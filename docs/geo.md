@@ -286,7 +286,12 @@ something may have been written to the file that set a time of its own, so the a
 alone. The other is a video another program wrote to after the position went in: an undo puts
 back only what the write changed (see Undo below), so the file is then not the one that had the
 old time. The app tells by the file's modification time, which is no longer the one the write
-left, and leaves the time as the undo set it.
+left, and leaves the time as the undo set it. It looks at the time again at every attempt until
+an undo has taken the commit mark away, which it does right before it writes
+(`FixOperations.Written.leftAlone`): an attempt that failed because the card was out decides
+nothing for the next one. After that the undo may have changed the time itself, so the answer it
+started with stands. What another program writes to the video between an undo that failed
+halfway and the next attempt is therefore not seen in the file's time.
 
 This works as in Timeline: the file must lie on the device's storage or on a card (it has a
 plain path), and the app must have all-files access, which is granted from the Timeline screen.
@@ -383,7 +388,11 @@ Every write can be reversed and is checked:
    that was given up: the saved parts are of no use to the user by themselves, but they may be
    the only trace of the original header, so they are not deleted – the entry goes into
    quarantine in the app's private folder (it stays on disk, is no longer an unfinished write
-   and blocks nothing; the 20 newest are kept).
+   and blocks nothing; the 20 newest are kept). An entry of a photo goes there too when the
+   write was given up but the entry cannot be removed: left as it was, it would be given up
+   again on every start and before every write, each time with another copy for the user. When it
+   cannot even be put in quarantine, the write stays unfinished and the earlier ones wait; the
+   message still says where the copies are.
 
    **A file deleted after an interrupted write.** A file that cannot be opened is as a rule only
    out of reach for now – the card is out, the provider does not answer – and its copy waits for
@@ -396,7 +405,9 @@ Every write can be reversed and is checked:
    every start.
 
    Copies put away by an earlier version of the app have neither a seal nor a new version and
-   are restored as before; they are recognised by a record without a format number.
+   are restored as before; they are recognised by a record without a format number. Format 2
+   has a seal, but that version of the app deleted the copy of the original first when it
+   removed an entry; what that means for a missing copy is described below.
 
    **The commit mark and the sweep.** A write is finished only when its mark lies in the folder
    of copies. If the mark cannot be put down (the storage is full), the write is taken back at
@@ -418,7 +429,7 @@ Every write can be reversed and is checked:
    is for as long as the seal cannot be removed. An entry whose copy has gone missing has
    nothing to put back under the earlier name: while its seal cannot be removed it is the
    unfinished write it was, the removal says that it failed, and the next write to the file is
-   refused.
+   refused – unless the write was given up and the entry is in quarantine.
 
    **A copy of the original that has gone missing.** An entry that was armed (it has a seal and
    a record) and no longer has the copy of the original is still an unfinished write: the file
@@ -432,6 +443,13 @@ Every write can be reversed and is checked:
    it is this video. Until it is settled nothing is written to the file. A finished (verified)
    write whose copy has gone missing needs nothing – it only loses the possibility of an undo –
    and is swept.
+   It is different when the entry comes from a version of the app that deleted the copy first
+   (format 2, `BackupStore.Entry.lossIsCertain`). If that version was closed while it was
+   removing the entry of a write that had been undone, what it left looks just the same.
+   Completing the write would put back into a video a position the user had taken out, and
+   setting the new version of a photo aside would show it in the gallery. So neither is done:
+   the entry goes into quarantine, the file is left untouched, and the message asks to check it.
+   A photo that already is the new version as a whole stays, as above.
    When the copy of a write cannot be removed after the write was taken back, the next write to
    that file is refused – otherwise the next start would take the "unfinished" write back once
    more, over what is written now.
@@ -448,8 +466,9 @@ Every write can be reversed and is checked:
    copy (`undoStillPossibleAfter`). The copy kept for Undo takes room in the private folder for
    the original and for the new version of the photo.
    In a video a change outside the written parts (that is, outside the `moov` atom, for example
-   in another atom appended by another program) does not matter: the undo restores only what
-   the write changed, and that change stays. The written parts also include the old header left
+   in the text of another atom) does not matter as long as the video keeps its size: the undo
+   restores only what the write changed, and that change stays. A video that grew or shrank is
+   refused. The written parts also include the old header left
    as `free` when the new one went to the end of the file: a change in it means a refusal,
    because the undo would make it the video's header. The sample the video is recognised by is
    then taken afresh – from the file the undo starts from – so that an undo cut short halfway

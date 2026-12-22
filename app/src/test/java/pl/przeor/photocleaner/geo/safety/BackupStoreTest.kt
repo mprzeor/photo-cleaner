@@ -607,6 +607,28 @@ class BackupStoreTest {
     }
 
     @Test
+    fun `what a missing backup means depends on the version of the app that made the entry`() {
+        // This version never leaves an entry without a backup behind. The one before it deleted
+        // the backup first when it removed an entry, and could be closed right after that.
+        val store = BackupStore(dir)
+        val entry = sealed(store)
+        val record = File(dir, "${entry.id}.meta")
+        val asRecorded = record.readText()
+        fun readBack() = BackupStore(dir).interrupted().single()
+
+        assertTrue(entry.lossIsCertain)
+        assertTrue(readBack().lossIsCertain)
+        for (format in listOf("format=2", "format=", "format=x", "")) {
+            record.writeText(asRecorded.replace(Regex("format=\\d+"), format))
+            assertFalse("a record that says \"$format\"", readBack().lossIsCertain)
+            // That it says nothing of a loss makes it no entry without a seal: only the first version made those.
+            assertEquals("a record that says \"$format\"", format.isEmpty(), readBack().isLegacy)
+        }
+        record.writeText(asRecorded.replace(Regex("format=\\d+"), "format=4"))
+        assertTrue("later versions remove an entry as this one does", readBack().lossIsCertain)
+    }
+
+    @Test
     fun `a verified write that lost its backup is not unfinished, and is swept`() {
         val store = BackupStore(dir)
         val entry = sealed(store)

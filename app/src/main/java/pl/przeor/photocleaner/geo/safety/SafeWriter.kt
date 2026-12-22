@@ -64,6 +64,11 @@ fun undoStillPossibleAfter(failure: Throwable): Boolean =
  * a video is of use to nobody without the video, and is put in quarantine in the store
  * ([BackupStore.quarantine]). And where one of the two things kept is damaged and the other is
  * enough to make the file whole – the original, or what was being written – that is done instead.
+ * Not so when the copy of the original is missing from an entry of an earlier version of the
+ * app: that is also what such a version left when it was closed while removing the entry of a
+ * write that had been undone ([BackupStore.Entry.lossIsCertain]). To complete that write in a
+ * video, or to set the rewritten photo aside where the gallery shows it, would bring back a
+ * position the user took out. Such an entry goes into quarantine, whichever of the two it is of.
  *
  * A file that cannot be opened is as a rule only out of reach – its card is out, its provider
  * offline – and the copy waits for it. Only when [isGone] says that the file was deleted is the
@@ -250,7 +255,7 @@ class SafeWriter(
                 keep(entry, settle(target, entry))
             } catch (e: Exception) {
                 val givenUp = if (e is FileReplacedException || e is DamagedBackupException) giveUp(entry) else null
-                if (givenUp != null) {
+                if (givenUp != null && givenUp.over) {
                     keep(entry, UndoOutcome.GIVEN_UP)
                     throw IOException(
                         (if (e is FileReplacedException) {
@@ -263,7 +268,7 @@ class SafeWriter(
                 }
                 throw IOException(
                     "An earlier write of a position to this file is still unfinished (${e.message ?: e.javaClass.simpleName}), " +
-                        "so nothing new was written to it",
+                        "so nothing new was written to it" + givenUp?.let { "." + it.note }.orEmpty(),
                     e,
                 )
             }
@@ -284,7 +289,12 @@ class SafeWriter(
         val kept: File? = null,
         /** Where the rewritten file was set aside – whole, or what is left of it: only when the copy of the original is damaged or gone. */
         val rewritten: File? = null,
-        /** What became of the things kept for a write that was given up, as a sentence for the user; empty otherwise. */
+        /**
+         * What became of the things kept for a write that was given up, as a sentence for the
+         * user; empty otherwise. Also there for [Outcome.FAILED] when they were set aside and
+         * the write is unfinished all the same, because its entry would not go: where they are
+         * is worth knowing whatever comes of the next attempt.
+         */
         val note: String = "",
     ) {
         enum class Outcome {
@@ -346,7 +356,7 @@ class SafeWriter(
                     gone -> letGo(entry)
                     else -> null
                 }
-                if (givenUp != null) {
+                if (givenUp != null && givenUp.over) {
                     keep(entry, UndoOutcome.GIVEN_UP)
                     Restored(
                         entry.name,
@@ -361,7 +371,14 @@ class SafeWriter(
                     )
                 } else {
                     waiting += document
-                    Restored(entry.name, Restored.Outcome.FAILED, failure = e)
+                    Restored(
+                        entry.name,
+                        Restored.Outcome.FAILED,
+                        failure = e,
+                        kept = givenUp?.kept,
+                        rewritten = givenUp?.rewritten,
+                        note = givenUp?.note.orEmpty(),
+                    )
                 }
             }
         }
@@ -382,6 +399,12 @@ class SafeWriter(
         val lost: Boolean = false,
         /** False when the rewritten file is damaged as well, and must not be taken for the photo the write was to leave. */
         val rewrittenWhole: Boolean = true,
+        /**
+         * False when the entry could neither be removed nor be put in quarantine. It is then an
+         * unfinished write still, for the next attempt to give up again, and everything that
+         * waits for it goes on waiting.
+         */
+        val over: Boolean = true,
     ) {
         val note: String
             get() = when {
@@ -402,23 +425,35 @@ class SafeWriter(
      * can reach it and, when that copy is damaged or gone, so does the rewritten photo: either
      * may be all there is of a file that was cut short. A rewritten photo that is damaged itself
      * goes there too, and is called what is left of one: it may still hold what the half-written
-     * file does not. What is kept of a video stays in the store, out of the way. Returns null,
-     * and the entry stays an unfinished write, when that could not be done.
+     * file does not. What is kept of a video stays in the store, out of the way – and so does
+     * a rewritten photo that may hold a position the user took out again (see
+     * [BackupStore.Entry.lossIsCertain]). Returns null, and the entry stays an unfinished write,
+     * when that could not be done.
+     *
+     * An entry that was given up and cannot be removed goes into quarantine as well: left as it
+     * is it would still be an unfinished write, given up anew – with another copy set aside – at
+     * every start and before every write, and nothing could be written to its file any more. When
+     * that fails too the write is not over ([GivenUp.over]).
      */
     private fun giveUp(entry: BackupStore.Entry): GivenUp? {
-        if (entry.kind == BackupStore.Kind.PATCH) return if (store.quarantine(entry)) GivenUp(null, whole = false, rewritten = null) else null
+        if (entry.kind == BackupStore.Kind.PATCH) return outOfTheWay(entry)
         val condition = runCatching { store.condition(entry) }.getOrNull() ?: return null
         // A copy that is not there cannot be kept anywhere, and never will be: that must not hold up the rest.
-        val lost = !entry.data.exists()
+        val lost = !condition.data && !entry.data.exists()
+        if (lost && !entry.lossIsCertain) return outOfTheWay(entry)
         val kept = if (lost) null else runCatching { setAside(entry.name, entry.data) }.getOrNull() ?: return null
         val rewritten = if (!condition.data && entry.result.exists()) {
             runCatching { setAside(REWRITTEN + entry.name, entry.result) }.getOrNull() ?: return null
         } else {
             null
         }
-        store.discard(entry)
-        return GivenUp(kept, condition.data, rewritten, lost = lost, rewrittenWhole = condition.result)
+        val over = store.discard(entry) || store.quarantine(entry)
+        return GivenUp(kept, condition.data, rewritten, lost = lost, rewrittenWhole = condition.result, over = over)
     }
+
+    /** Gives the write of [entry] up with everything that is kept of it left in the store; null when that could not be put down. */
+    private fun outOfTheWay(entry: BackupStore.Entry): GivenUp? =
+        if (store.quarantine(entry)) GivenUp(null, whole = false, rewritten = null) else null
 
     /**
      * Gives up the write of [entry] to a file that was deleted. Of a photo the copies go where
@@ -499,6 +534,9 @@ class SafeWriter(
                     putBackPatched(target, entry, checkRanges = false)
                     return Settled.PUT_BACK
                 }
+                // The write may have been undone, and this be what an earlier version of the app
+                // had not removed yet: to complete it would put the position back into the video.
+                if (!entry.data.exists() && !entry.lossIsCertain) throw DamagedBackupException(entry.name)
                 val written = readPatch(entry.result)
                 written.applyTo(target)
                 if (!written.isAppliedTo(target)) throw IOException("The file does not read back the way it was to be written")

@@ -73,12 +73,30 @@ class FixOperations(
         /** The modification time the write left the file with, once [modifiedBefore] was given back or was not; null when the app cannot tell. */
         internal val modifiedAfter: Long? = null,
     ) {
+        /** What [leftAlone] found when it last looked at the file. */
+        private var untouched = false
+
         /**
-         * Whether the file – a video – still had [modifiedAfter] when [undo] first looked. Asked
-         * once: an undo that failed half-way has stamped the file itself, and is the same undo
-         * when it is tried again.
+         * Whether nothing but what this write left is in the file an [undo] is about to put
+         * back, so that afterwards it is the file that had [modifiedBefore]. [modifiedNow] asks
+         * for the modification time the file has now.
+         *
+         * A photo is put back whole, and only while it is all the write left: nothing of anybody
+         * else's is in it afterwards. Of a video the undo puts back the ranges the write changed
+         * and nothing else, so what another program changed outside them since stays. The file's
+         * time says so: it is then no longer [modifiedAfter].
+         *
+         * That is asked at every attempt for as long as the write is marked as verified: an
+         * attempt that could not even open the file says nothing about the file the next one
+         * finds. The mark goes right before an undo writes to the file ([BackupStore.reopen]).
+         * From then on the undo may have stamped the file itself, so the answer it started with
+         * stands, also at the next attempt when this one fails.
          */
-        internal var leftAlone: Boolean? = null
+        internal fun leftAlone(modifiedNow: () -> Long?): Boolean {
+            if (done.entry.kind == BackupStore.Kind.WHOLE_FILE) return true
+            if (done.entry.isCommitted) untouched = leftAsWritten(modifiedAfter, modifiedNow())
+            return untouched
+        }
     }
 
     private val videoWritable = setOf("video/mp4", "video/quicktime", "video/3gpp")
@@ -140,14 +158,9 @@ class FixOperations(
             forgetQuietly(uri)
             return@exclusive null
         }
-        // A photo is put back whole, and only while it is all the write left: nothing of anybody
-        // else's is in it afterwards. Of a video the undo puts back the ranges the write changed
-        // and nothing else, so what another program changed outside them since stays, and the
-        // file is then not the one that had the old time. Its time says so – it is no longer
-        // the one this write left – and is then not turned back. Asked before anything below
-        // writes to the file.
-        val leftAlone = done.entry.kind == BackupStore.Kind.WHOLE_FILE ||
-            (written.leftAlone ?: leftAsWritten(written.modifiedAfter, FileTimes.modified(context, uri)).also { written.leftAlone = it })
+        // Asked before anything below writes to the file: when somebody else has written to it
+        // since the position went in, its old time is not its own any more.
+        val leftAlone = written.leftAlone { FileTimes.modified(context, uri) }
         PendingWrites.finish(context, uri)
         if (!writer.undoFinished(done)) open(uri).use { writer.undo(it, done) }
         // The file was put back just now, with every other write kept out. Unless somebody else
@@ -169,7 +182,9 @@ class FixOperations(
                 SafeWriter.Restored.Outcome.FAILED -> {
                     val failure = restored.failure
                     "A write to ${restored.name} was interrupted and the file could not be put back yet " +
-                        "(${failure?.message ?: failure?.javaClass?.simpleName}). The app keeps a copy of the original and tries again the next time it starts."
+                        "(${failure?.message ?: failure?.javaClass?.simpleName}). " +
+                        (if (restored.note.isEmpty()) "The app keeps a copy of the original and tries" else "The app tries") +
+                        " again the next time it starts." + restored.note
                 }
                 SafeWriter.Restored.Outcome.REPLACED ->
                     "A write to ${restored.name} was interrupted, and the file has been replaced with another one since, so it was left as it is." + restored.note

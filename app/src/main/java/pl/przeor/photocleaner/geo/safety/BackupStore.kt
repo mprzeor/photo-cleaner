@@ -39,6 +39,9 @@ class DamagedBackupException(name: String) : IOException("The safety copy of $na
  * half-written, and what is kept beside the backup may be all that can make it whole. It is told
  * from an entry that is being removed by how an entry is removed ([discard]): the backup is not
  * deleted but put back under the name it was staged with, in one step, before anything else goes.
+ * Earlier versions of the app deleted it, so of their entries nobody can tell which of the two
+ * it is ([Entry.lossIsCertain]). Such an entry counts as an unfinished write too, but what it
+ * was to leave in the file must neither be written there nor be shown to anybody.
  */
 class BackupStore(private val dir: File) {
 
@@ -60,6 +63,13 @@ class BackupStore(private val dir: File) {
         val kind: Kind,
         /** True for an entry of an earlier version of the app, which put nothing down about its backup: it needs no seal. */
         val isLegacy: Boolean,
+        /**
+         * What it means that an armed entry has no backup. True: the backup was lost, and the
+         * write is unfinished. False for an entry of a version of the app that deleted the
+         * backup first when it removed an entry: the app may as well have been closed at that
+         * moment, with the write settled – taken back, even – and nothing left to do.
+         */
+        val lossIsCertain: Boolean,
     ) {
         /** The backup itself; exists from the moment the entry is armed. */
         val data: File get() = File(dir, "$id.data")
@@ -106,7 +116,7 @@ class BackupStore(private val dir: File) {
     fun open(target: String, name: String, kind: Kind): Entry {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create the folder for safety copies")
         val id = String.format(Locale.ROOT, "%013d-%s", System.currentTimeMillis(), UUID.randomUUID().toString().take(8))
-        val entry = Entry(dir, id, target, name, kind, isLegacy = false)
+        val entry = Entry(dir, id, target, name, kind, isLegacy = false, lossIsCertain = true)
         val properties = Properties().apply {
             setProperty(KEY_FORMAT, FORMAT.toString())
             setProperty(KEY_TARGET, target)
@@ -426,13 +436,15 @@ class BackupStore(private val dir: File) {
     private fun read(record: File): Entry? {
         try {
             val properties = Properties().apply { record.inputStream().use(::load) }
+            val format = properties.getProperty(KEY_FORMAT)
             return Entry(
                 dir = dir,
                 id = record.name.removeSuffix(".meta"),
                 target = properties.getProperty(KEY_TARGET) ?: return null,
                 name = properties.getProperty(KEY_NAME) ?: return null,
                 kind = Kind.valueOf(properties.getProperty(KEY_KIND) ?: return null),
-                isLegacy = properties.getProperty(KEY_FORMAT) == null,
+                isLegacy = format == null,
+                lossIsCertain = (format?.toIntOrNull() ?: 0) >= FORMAT_DISARMED_FIRST,
             )
         } catch (e: IllegalArgumentException) {
             return null // an escape the format cannot hold, or a kind there is none of
@@ -449,12 +461,23 @@ class BackupStore(private val dir: File) {
     }
 
     private companion object {
-        /** Entries with a seal. Those without this line in their record are of an earlier version of the app. */
-        const val FORMAT = 2
+        /**
+         * What the record of an entry says of the version of the app that made it. Without this
+         * line it is of the first one, which made no seal. 2 has a seal, and is of a version
+         * that deleted the backup first when it removed an entry.
+         */
+        const val FORMAT = 3
+
+        /** The first format of a version that removes an entry the way [discard] does: a backup that is not there was lost. */
+        const val FORMAT_DISARMED_FIRST = 3
         const val MAX_QUARANTINED = 20
 
-        /** Everything an entry may consist of, besides its data. */
-        val PARTS = listOf("part", "new", "seal", "done", "held", "meta")
+        /**
+         * Everything an entry may consist of, besides its data, in the order it is removed. The
+         * disarmed backup goes last: for as long as anything else is there, it says that the
+         * entry was on its way out.
+         */
+        val PARTS = listOf("new", "seal", "done", "held", "meta", "part")
         const val KEY_FORMAT = "format"
         const val KEY_TARGET = "target"
         const val KEY_NAME = "name"

@@ -1206,6 +1206,103 @@ class SafeWriterTest {
         withTarget(file) { keeping.finishUnfinished(it, throughCamera) }
     }
 
+    /** Two unfinished writes to [file], of which the later one has lost its copy of the original. Returns the earlier and the later. */
+    private fun theLaterOneLostItsCopy(file: File): Pair<BackupStore.Entry, BackupStore.Entry> {
+        twoUnfinishedWrites(file)
+        val (earlier, later) = store.interrupted()
+        assertTrue(later.data.delete())
+        return earlier to later
+    }
+
+    /** Has the seal of [entry] become one that will not go. The entry is given up by then, so nobody reads it again. */
+    private fun sealWillNotGo(entry: BackupStore.Entry) {
+        val seal = File(backups, "${entry.id}.seal")
+        if (seal.isFile) assertTrue(seal.delete() && File(seal, "stuck").mkdirs())
+    }
+
+    @Test
+    fun `a write that was given up and cannot be removed is put in quarantine, and is over`() {
+        // Left an unfinished write, it would be given up once more at every start and before
+        // every write, each time with another copy for the user, and nothing could be written.
+        val file = photo()
+        val (earlier, later) = theLaterOneLostItsCopy(file)
+        val keptFor = ArrayList<String>()
+        val stuck = SafeWriter(store, setAside = { name, _ ->
+            keptFor += name
+            if (keptFor.size == 1) sealWillNotGo(later)
+            File(recovered, name)
+        })
+
+        val restored = stuck.restoreUnfinished { open(file) }
+
+        // Settled, so the earlier write had its turn; the file is not one it knows.
+        assertEquals(listOf(SafeWriter.Restored.Outcome.DAMAGED, SafeWriter.Restored.Outcome.REPLACED), restored.map { it.outcome })
+        assertEquals(listOf("rewritten_IMG_1.jpg", "IMG_1.jpg"), keptFor)
+        assertEquals(listOf("${later.id}.held"), quarantined())
+        assertFalse(File(backups, "${earlier.id}.meta").exists())
+        assertTrue(stuck.restoreUnfinished { open(file) }.isEmpty())
+        withTarget(file) { stuck.finishUnfinished(it, throughCamera) }
+        assertEquals("nothing is set aside twice", 2, keptFor.size)
+    }
+
+    @Test
+    fun `before the next write one that was given up and cannot be removed stands in the way only once`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        val entry = store.interrupted().single()
+        assertTrue(File(backups, "${entry.id}.part/stuck").mkdirs()) // the copy cannot go back under that name
+        theCopy().writeBytes(byteArrayOf(4, 5, 6))
+
+        val error = failure { withTarget(file) { keeping.finishUnfinished(it, throughCamera) } }
+
+        assertTrue(error.message, error.message!!.contains("What is left of the copy of the original was kept as"))
+        assertEquals(listOf("${entry.id}.held"), quarantined())
+        assertFalse(keeping.hasUnfinished(throughCamera))
+        withTarget(file) { keeping.finishUnfinished(it, throughCamera) }
+    }
+
+    @Test
+    fun `a write that can neither be removed nor marked is not over, and earlier ones wait`() {
+        val file = photo()
+        val (earlier, later) = theLaterOneLostItsCopy(file)
+        val halfWritten = file.readBytes()
+        val seal = File(backups, "${later.id}.seal")
+        val sealed = seal.readBytes()
+        val inPlaceOfTheMark = File(backups, "${later.id}.held") // a folder is not a mark
+        assertTrue(inPlaceOfTheMark.mkdir())
+        val stuck = SafeWriter(store, setAside = { name, _ -> sealWillNotGo(later); File(recovered, name) })
+
+        val restored = stuck.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.FAILED, restored.outcome)
+        assertTrue(restored.failure is DamagedBackupException)
+        assertEquals(listOf(earlier.id, later.id), store.interrupted().map { it.id })
+        assertArrayEquals(halfWritten, file.readBytes())
+        // What was set aside may be the only whole photo there is: where it went is said all the same.
+        assertEquals(File(recovered, "rewritten_IMG_1.jpg"), restored.rewritten)
+        assertTrue(restored.note, restored.note.endsWith("The file as the write was to leave it was kept as ${restored.rewritten!!.path}."))
+
+        fun sealAsItWas() {
+            assertTrue(seal.deleteRecursively())
+            seal.writeBytes(sealed)
+        }
+        // So it is before the next write, which is still refused.
+        sealAsItWas()
+        val error = failure { withTarget(file) { stuck.finishUnfinished(it, throughCamera) } }
+        assertTrue(error.message, error.message!!.contains("is still unfinished"))
+        assertTrue(error.message, error.message!!.endsWith(restored.note))
+        assertEquals(2, store.interrupted().size)
+
+        // Once the entry goes, both writes are settled, the later one first.
+        sealAsItWas()
+        assertTrue(inPlaceOfTheMark.delete())
+        assertEquals(
+            listOf(SafeWriter.Restored.Outcome.DAMAGED, SafeWriter.Restored.Outcome.REPLACED),
+            keeping.restoreUnfinished { open(file) }.map { it.outcome },
+        )
+        assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
     @Test
     fun `a new copy that has lost its seal is not taken for one of an earlier version`() {
         // Without the seal nobody can tell whether the copy is still what was put away – and it is not.
@@ -1415,6 +1512,141 @@ class SafeWriterTest {
         assertEquals(SafeWriter.Restored.Outcome.COMPLETED, restored.outcome)
         assertTrue(withTarget(file, patch::isAppliedTo))
         assertEquals(emptyList<String>(), backups.list()!!.toList())
+    }
+
+    /** Has the only entry of the store say that the version of the app before this one made it. */
+    private fun madeByTheVersionBefore() {
+        val record = File(backups, backups.list()!!.single { it.endsWith(".meta") })
+        val text = record.readText()
+        record.writeText(text.replace(Regex("format=\\d+"), "format=2"))
+        assertFalse(text == record.readText())
+        assertFalse(store.interrupted().single().lossIsCertain)
+    }
+
+    /** A video whose write was undone by the version of the app before this one, closed on removing the entry: the copy went first. */
+    private fun undoneAndClosedOnRemoving(file: File) {
+        val done = withTarget(file) { writer.patch(it, throughDcim, file.name, plan = { patch }) }
+        store.reopen(done.entry)
+        withTarget(file) { writer.restore(it, done.entry) }
+        assertArrayEquals(original, file.readBytes())
+        madeByTheVersionBefore()
+        assertTrue(done.entry.data.delete())
+        assertEquals(listOf("meta", "new", "seal"), backups.list()!!.map { it.substringAfter('.') }.sorted())
+    }
+
+    @Test
+    fun `a position that was undone does not come back with a new version of the app`() {
+        // What is left looks like a write that lost its copy. Completed, it would put the
+        // position back into a video its owner had taken it out of.
+        val file = photo()
+        undoneAndClosedOnRemoving(file)
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertEquals(" What the app had saved of the file is kept in its own storage.", restored.note)
+        assertEquals(1, quarantined().size)
+        assertTrue("it is reported once", keeping.restoreUnfinished { open(file) }.isEmpty())
+    }
+
+    @Test
+    fun `nor is a half-written video completed when nobody can tell whether it was undone`() {
+        val file = photo()
+        patchLeftUnfinished(file)
+        val halfWritten = file.readBytes()
+        madeByTheVersionBefore()
+        assertTrue(theCopy().delete())
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, keeping.restoreUnfinished { open(file) }.single().outcome)
+
+        assertArrayEquals(halfWritten, file.readBytes())
+        assertEquals(1, quarantined().size)
+    }
+
+    /** As [undoneAndClosedOnRemoving], of a photo. */
+    private fun photoUndoneAndClosedOnRemoving(file: File) {
+        val done = withTarget(file) { writer.replace(it, throughDcim, file.name) { editedCopy() } }
+        store.reopen(done.entry)
+        withTarget(file) { writer.restore(it, done.entry) }
+        assertArrayEquals(original, file.readBytes())
+        madeByTheVersionBefore()
+        assertTrue(done.entry.data.delete())
+    }
+
+    @Test
+    fun `a photo with a position that was undone is not put where the gallery shows it`() {
+        // The rewritten photo is the one with the position. It is kept, and nobody gets to see it.
+        val file = photo()
+        photoUndoneAndClosedOnRemoving(file)
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertNull(restored.kept)
+        assertNull(restored.rewritten)
+        assertEquals(" What the app had saved of the file is kept in its own storage.", restored.note)
+        assertEquals("set aside for the gallery", emptyList<String>(), recovered.list()!!.toList())
+        assertArrayEquals(edited, theResult().readBytes())
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(1, quarantined().size)
+        assertTrue("it is reported once", keeping.restoreUnfinished { open(file) }.isEmpty())
+    }
+
+    @Test
+    fun `nor when the photo itself was deleted since`() {
+        val file = photo()
+        photoUndoneAndClosedOnRemoving(file)
+        val toldGone = SafeWriter(store, setAside = { name, copy -> File(recovered, name).also { copy.copyTo(it) } }, isGone = { true })
+
+        val restored = toldGone.restoreUnfinished { throw FileNotFoundException("No such file") }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.GONE, restored.outcome)
+        assertEquals(emptyList<String>(), recovered.list()!!.toList())
+        assertEquals(1, quarantined().size)
+    }
+
+    @Test
+    fun `a photo of the version before is still set aside from a copy that is there`() {
+        val file = photo()
+        leftUnfinished(file, throughDcim)
+        madeByTheVersionBefore()
+        theCopy().writeBytes(byteArrayOf(4, 5, 6))
+
+        val restored = keeping.restoreUnfinished { open(file) }.single()
+
+        assertEquals(SafeWriter.Restored.Outcome.DAMAGED, restored.outcome)
+        assertArrayEquals(byteArrayOf(4, 5, 6), restored.kept!!.readBytes())
+        assertArrayEquals(edited, restored.rewritten!!.readBytes())
+    }
+
+    @Test
+    fun `nor does it come back before the next write to the video`() {
+        val file = photo()
+        undoneAndClosedOnRemoving(file)
+
+        val error = failure { withTarget(file) { writer.finishUnfinished(it, throughCamera) } }
+
+        assertTrue(error.message, error.message!!.contains("What the app had saved of the file is kept in its own storage."))
+        assertArrayEquals(original, file.readBytes())
+        withTarget(file) { writer.finishUnfinished(it, throughCamera) }
+        assertArrayEquals(original, file.readBytes())
+    }
+
+    @Test
+    fun `a video the version before left half-written is still put right from a copy that is there`() {
+        // Only a copy that is missing says nothing. One that is there, whole or damaged, is that of an unfinished write.
+        val file = photo()
+        patchLeftUnfinished(file)
+        madeByTheVersionBefore()
+        assertEquals(SafeWriter.Restored.Outcome.PUT_BACK, keeping.restoreUnfinished { open(file) }.single().outcome)
+        assertArrayEquals(original, file.readBytes())
+
+        patchLeftUnfinished(file)
+        madeByTheVersionBefore()
+        theCopy().writeBytes(byteArrayOf(4, 5, 6))
+        assertEquals(SafeWriter.Restored.Outcome.COMPLETED, keeping.restoreUnfinished { open(file) }.single().outcome)
+        assertTrue(withTarget(file, patch::isAppliedTo))
     }
 
     @Test
