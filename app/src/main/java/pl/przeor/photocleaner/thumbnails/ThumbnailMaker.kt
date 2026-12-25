@@ -63,14 +63,15 @@ class ThumbnailMaker(private val context: Context) {
     private fun shrink(original: File, thumb: File) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(original.path, bounds)
-        when {
-            bounds.outMimeType != "image/jpeg" -> writeWithExif(original, encode(decodeUpright(original)), thumb)
-            maxOf(bounds.outWidth, bounds.outHeight) <= ThumbnailNames.MAX_SIDE -> original.copyTo(thumb, overwrite = true)
-            else -> {
-                val metadata = original.inputStream().use(JpegMetadata::read)
-                val jpeg = encode(decodeAsStored(original, bounds))
-                thumb.outputStream().use { JpegMetadata.write(metadata, jpeg, it) }
-            }
+        if (bounds.outMimeType != "image/jpeg") return writeWithExif(original, encode(decodeUpright(original)), thumb)
+        val metadata = original.inputStream().use(JpegMetadata::read)
+        val jpeg = encode(decodeAsStored(original, bounds))
+        // A photo that is small already is saved anew only to save space: without its motion video and gain map.
+        val small = maxOf(bounds.outWidth, bounds.outHeight) <= ThumbnailNames.MAX_SIDE
+        if (small && metadata.size + jpeg.size >= original.length()) {
+            original.copyTo(thumb, overwrite = true)
+        } else {
+            thumb.outputStream().use { JpegMetadata.write(metadata, jpeg, it) }
         }
     }
 
