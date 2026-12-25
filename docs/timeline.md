@@ -32,7 +32,7 @@ Button names and labels are given here as they appear on screen. The function:
 
 ## File names
 
-The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Neither has a photo edited in Lightroom, which the user marks with `_lr` at the end of the name (`20260131_142530_lr.jpg`); a rename keeps that `_lr`.
+The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Such a name may end in `_lr`, the user's mark for a photo edited in Lightroom (`20260131_142530_lr.jpg`). A file with another name that ends in `_lr` has a green frame like any other, and a rename keeps its `_lr`.
 
 - A name that another file of the folder has is refused; no file is overwritten and no number is added.
 - The button is disabled while the folder is being read. The date is read from the file once more before the rename, which is refused when the list shows another one.
