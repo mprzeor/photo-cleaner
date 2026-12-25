@@ -31,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +58,6 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
     val folder by vm.folder.collectAsStateWithLifecycle()
     val recursive by vm.recursive.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
-    val cacheCount by vm.cacheCount.collectAsStateWithLifecycle()
     val running = scanState is ScanState.Running
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -166,21 +164,6 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                 is ScanState.Error -> ErrorCard(s.message)
                 ScanState.Idle -> HowItWorksCard()
             }
-
-            Spacer(Modifier.weight(1f))
-
-            // --- Cache -------------------------------------------------------------
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Cache: $cacheCount photos analysed",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = vm::clearCache, enabled = !running && cacheCount > 0) {
-                    Text("Clear cache")
-                }
-            }
         }
     }
 }
@@ -214,7 +197,7 @@ private fun ProgressCard(s: ScanState.Running, onCancel: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${s.cached} from cache · ${s.failed} unreadable",
+                "${s.failed} unreadable",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -229,7 +212,7 @@ private fun DoneCard(s: ScanState.Done, onShowResults: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Scan complete", style = MaterialTheme.typography.titleMedium)
             Text(
-                "${s.total} photos in ${formatDuration(s.durationMs)} · ${s.cached} from cache" +
+                "${s.total} photos in ${formatDuration(s.durationMs)}" +
                     if (s.failed > 0) " · ${s.failed} unreadable" else "",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -267,9 +250,8 @@ private fun HowItWorksCard() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("How it works", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Each photo is analysed once: perceptual hashes (pHash, dHash, aHash), a colour " +
-                    "histogram, GPS position and capture time. Results are cached, so the next scan " +
-                    "only touches new or changed files.",
+                "A scan analyses every photo: perceptual hashes (pHash, dHash, aHash), a colour " +
+                    "histogram, GPS position and capture time.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(

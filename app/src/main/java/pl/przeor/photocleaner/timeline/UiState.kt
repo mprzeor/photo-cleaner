@@ -91,10 +91,10 @@ enum class StalePending {
  * What stands in the way of the change waiting for confirmation, once the list on screen has
  * become [items]; null when it can go on (or there is none).
  *
- * The dialog is opened on a file as the list showed it then, which may be what an earlier scan
- * remembered. A scan that ends meanwhile can find that the file is not there, or read from it
- * another date than the dialog shows: confirmed all the same, the change would be written to a
- * file nobody has confirmed, or over a date nobody has seen. What the dialog does not show – the
+ * The dialog is opened on a file as the list showed it then. A scan that ends meanwhile can find
+ * that the file is not there, or read from it another date than the dialog shows: confirmed all
+ * the same, the change would be written to a file nobody has confirmed, or over a date nobody
+ * has seen. What the dialog does not show – the
  * size, the modification time – changes nothing here. A write that is already under way
  * ([saving]) is left to finish.
  */

@@ -2,7 +2,6 @@ package pl.przeor.photocleaner.geo.vision
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Build
 import android.util.Log
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
@@ -17,7 +16,7 @@ import kotlin.math.sqrt
  * which the classic descriptors of [SignatureExtractor] cannot tell.
  *
  * The model is bundled in the APK as [MODEL_ASSET]. When it cannot be loaded (missing asset,
- * unsupported ABI, old device) [open] returns null and the app silently falls back to the classic
+ * unsupported ABI) [open] returns null and the app silently falls back to the classic
  * descriptors only. One instance is used for a whole scan and must be [close]d afterwards.
  */
 class SemanticEmbedder private constructor(private val embedder: ImageEmbedder) : AutoCloseable {
@@ -54,18 +53,8 @@ class SemanticEmbedder private constructor(private val embedder: ImageEmbedder) 
         /** MobileNet V3 (large) image embedder from the MediaPipe model zoo, float32, 224x224 input. */
         const val MODEL_ASSET = "models/mobilenet_v3_large.tflite"
 
-        /**
-         * MediaPipe 1.x needs Android 9. The manifest overrides that requirement so the app still
-         * installs on Android 8, which makes this check the only thing keeping it from being
-         * loaded there.
-         */
-        const val MIN_SDK = Build.VERSION_CODES.P
-
         /** Loads the model; throws when it cannot (used by the diagnostics to show the reason). */
         fun create(context: Context): SemanticEmbedder {
-            if (Build.VERSION.SDK_INT < MIN_SDK) {
-                throw UnsupportedOperationException("The neural model needs Android 9 or newer")
-            }
             val options = ImageEmbedder.ImageEmbedderOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL_ASSET).build())
                 .setRunningMode(RunningMode.IMAGE)

@@ -45,10 +45,10 @@ import pl.przeor.photocleaner.timeline.ui.openFirstAvailable
 fun ThumbnailsScreen(viewModel: ThumbnailsViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var allFiles by remember { mutableStateOf(FileTimes.hasAccess(context)) }
+    var allFiles by remember { mutableStateOf(FileTimes.hasAccess()) }
     var locationRefused by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        allFiles = FileTimes.hasAccess(context)
+        allFiles = FileTimes.hasAccess()
         if (MediaAccess.hasMediaLocationPermission(context)) locationRefused = false
     }
 

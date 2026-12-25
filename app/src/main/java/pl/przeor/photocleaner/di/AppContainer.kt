@@ -3,9 +3,6 @@ package pl.przeor.photocleaner.di
 import android.content.ContentResolver
 import android.content.Context
 import android.util.Log
-import androidx.room3.Room
-import androidx.sqlite.driver.AndroidSQLiteDriver
-import pl.przeor.photocleaner.data.db.AppDatabase
 import pl.przeor.photocleaner.data.prefs.SettingsStore
 import pl.przeor.photocleaner.geo.FixOperations
 import pl.przeor.photocleaner.processing.ScanEngine
@@ -40,16 +37,10 @@ class AppContainer(context: Context) {
     )
 
     // Duplicates
-    val database: AppDatabase = Room.databaseBuilder(appContext, AppDatabase::class.java, "photocleaner.db")
-        // The SQLite that comes with Android, as before Room 3 made the choice explicit.
-        .setDriver(AndroidSQLiteDriver())
-        .fallbackToDestructiveMigration(dropAllTables = true)
-        .build()
-
     val settingsStore = SettingsStore(appContext)
 
     // A file whose interrupted write is still being repaired must not be fingerprinted half-written.
-    val scanEngine = ScanEngine(appContext, database.imageFeatureDao(), appScope, beforeScan = { startupRecovery.await() })
+    val scanEngine = ScanEngine(appContext, appScope, beforeScan = { startupRecovery.await() })
 
     private companion object {
         const val TAG = "AppContainer"

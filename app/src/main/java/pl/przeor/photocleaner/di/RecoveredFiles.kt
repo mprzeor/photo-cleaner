@@ -4,11 +4,9 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
-import androidx.annotation.RequiresApi
 import pl.przeor.photocleaner.geo.scan.MediaTypes
 import pl.przeor.photocleaner.timeline.io.ContentDigest
 import pl.przeor.photocleaner.timeline.io.SafOps
@@ -22,19 +20,16 @@ import java.io.IOException
  * which file it was for is damaged. Timeline and Geo both use it.
  *
  * Such a copy may be the only whole one there is, so it has to end up where its owner finds it
- * and where it outlives the app. On Android 10 and later that is a folder of the shared storage:
+ * and where it outlives the app. That is a folder of the shared storage:
  * `Pictures/PhotoCleaner recovered` for a photo, `Movies/PhotoCleaner recovered` for a video and
  * `Download/PhotoCleaner recovered` for anything else – it shows in the gallery and in every file
  * manager, and stays when the app is removed. The app's own folder under `Android/data` is none
- * of that there: other apps, file managers included, are kept out of it, and it goes with the
- * app. It is used on Android 9 and earlier, where it can be browsed and the shared folders would
- * take a permission, and as the place of last resort on later versions. There it is left out of
- * the backups Android makes of the app (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`):
- * the safety copies are kept out of them on purpose, and what is rescued from them is the same
- * photos.
+ * of that: other apps, file managers included, are kept out of it, and it goes with the app. It
+ * is the place of last resort. It is left out of the backups Android makes of the app
+ * (`res/xml/data_extraction_rules.xml`): the safety copies are kept out of them on purpose, and
+ * what is rescued from them is the same photos.
  *
- * A copy that had to go to the place of last resort on Android 10 or later is not left at that:
- * every start of the app tries the shared storage for it again ([publishWaiting]), and the start
+ * A copy that had to go to the place of last resort is not left at that: every start of the app tries the shared storage for it again ([publishWaiting]), and the start
  * screen offers to save what is still there into a folder the user picks ([exportTo]).
  */
 object RecoveredFiles {
@@ -55,14 +50,12 @@ object RecoveredFiles {
 
     /**
      * Copies [data] to where the user finds it, under [name]; returns where it is, or null when
-     * it could not be put anywhere. On Android 10 and later the result names the place as the
+     * it could not be put anywhere. For the shared storage the result names the place as the
      * user sees it (`Pictures/PhotoCleaner recovered/IMG_1.jpg`) and is not a path to open.
      */
     @Synchronized // a copy that is still being written must not be taken for one that waits to be moved
     fun keep(context: Context, name: String, data: File): File? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            keepInSharedStorage(context.contentResolver, name, data)?.let { return it }
-        }
+        keepInSharedStorage(context.contentResolver, name, data)?.let { return it }
         val dir = context.getExternalFilesDir(DIR) ?: return null
         return keep(dir, name, data)
     }
@@ -84,11 +77,9 @@ object RecoveredFiles {
 
     /**
      * The copies that are still in the app's own folder although they belong in the shared
-     * storage: the media store would not take them when they were made. Empty on Android 9 and
-     * earlier, where that folder is their place.
+     * storage: the media store would not take them when they were made.
      */
     fun waiting(context: Context): List<File> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
         return waitingIn(context.getExternalFilesDir(DIR) ?: return emptyList())
     }
 
@@ -101,7 +92,6 @@ object RecoveredFiles {
      */
     @Synchronized
     fun publishWaiting(context: Context): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
         val resolver = context.contentResolver
         return moveEach(waiting(context)) { keepInSharedStorage(resolver, it.name, it) != null }
     }
@@ -194,7 +184,6 @@ object RecoveredFiles {
      * counts only once it reads back as [data] and has become visible: whoever asked for it
      * deletes [data] afterwards. Null when it could not be made; nothing half-made is left.
      */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun keepInSharedStorage(resolver: ContentResolver, name: String, data: File): File? {
         val safeName = plainName(name)
         val (shelf, mime) = shelfFor(safeName)

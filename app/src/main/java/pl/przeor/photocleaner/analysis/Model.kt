@@ -3,12 +3,12 @@ package pl.przeor.photocleaner.analysis
 import android.net.Uri
 
 /**
- * Everything the matcher needs to know about one photo. Produced once per file
- * (expensive: decode + hash + EXIF) and cached in Room. Matching only reads
- * these values, so changing filters never requires re-processing the image.
+ * Everything the matcher needs to know about one photo. Produced once per scan (expensive:
+ * decode + hash + EXIF). Matching only reads these values, so changing filters never
+ * requires re-processing the image.
  */
 class ImageFeatures(
-    /** Stable cache key: `<authority>|<documentId>` – survives picking a different parent folder. */
+    /** `<authority>|<documentId>`, the same whichever parent folder is picked. */
     val key: String,
     /** URI valid for the folder grant of the *current* session. Used for thumbnails / deletion. */
     val uri: Uri,

@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.ui.results
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.ImageFeatures
@@ -124,14 +122,8 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
     }
 
     val onMoveToTrash: (ImageFeatures) -> Unit = { photo ->
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-        ) {
+        val permission = Manifest.permission.READ_MEDIA_IMAGES
+        if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             vm.requestTrash(photo)
         } else {
             photoAwaitingPermission = photo

@@ -4,8 +4,7 @@
     <string name="pick_folder">Choose folder</string>
     <string name="change_folder">Change folder</string>
     <string name="folder_change_while_saving">A date is still being written, so the folder was not changed. Pick it again in a moment</string>
-    <string name="rescan">Check for changes</string>
-    <string name="menu_full_rescan">Read all files again</string>
+    <string name="rescan">Read the folder again</string>
     <string name="filter_undated">Show only files without a date</string>
     <string name="order_newest_first">Newest first</string>
     <string name="order_oldest_first">Oldest first</string>
@@ -24,7 +23,7 @@
     <string name="no_undated">Every file has a date in its metadata.</string>
 
     <string name="scanning_listing">Listing folders… files found: %1$d</string>
-    <string name="scanning_metadata">Reading new and changed files… %1$d of %2$d</string>
+    <string name="scanning_metadata">Reading files… %1$d of %2$d</string>
     <string name="scan_failed">Scan failed: %1$s</string>
 
     <string name="hint_drag">Long-press a thumbnail and drag it onto another day or between other files to change its capture date. Long-press and release a red-framed file in place to give it the date from its file name.</string>

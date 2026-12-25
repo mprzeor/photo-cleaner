@@ -42,7 +42,7 @@ metadata in place.
    whether it has one. Such a file does not go into the queue – a write could replace a position
    nobody has seen – and is not proposed as a source; the summary says how many there were.
    The same goes for a file that could only be read in a way in which Android may hide the
-   position: a read-only open of a file on the phone's own storage (from Android 10), when
+   position: a read-only open of a file on the phone's own storage, when
    neither opening the original through MediaStore nor opening it for reading and writing
    worked. If such a read found no position (or found `0, 0`), it is not known whether the file
    has none – so it does not go into the queue either and is counted separately in the summary,
@@ -129,10 +129,6 @@ scene – the same façade, the same kitchen, the same beach, people in the same
 high cosine similarity even with different colours and framing, which the classic descriptors
 cannot do.
 
-* MediaPipe 1.x requires Android 9 (API 28). The app still installs on Android 8 (the manifest
-  overrides that requirement), but there the model is not loaded at all
-  (`SemanticEmbedder.MIN_SDK`) and only engine 2 works. When the model does not work – for this
-  or another reason – the scan summary shows "neural model unavailable – colors and layout only".
 * The model file: `app/src/main/assets/models/mobilenet_v3_large.tflite` (10.9 MB, float32,
   input 224×224), downloaded from the official MediaPipe model zoo:
   `https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_large/float32/1/mobilenet_v3_large.tflite`
@@ -143,12 +139,12 @@ cannot do.
   `COSINE_CEILING` = 0.90 "the same scene" (`VisualSimilarity`). These two constants are the
   place to tune on your own photos.
 * When the model cannot be loaded (a missing file, an unsupported processor architecture), the
-  app falls back to engine 2 alone without an error; the summary and the description of a
-  proposal show it.
+  app falls back to engine 2 alone without an error; the summary ("neural model unavailable –
+  colors and layout only") and the description of a proposal show it.
 * The **"Look diagnostics"** button on the first Geo screen analyses a sample of files (up to
   6 photos and 2 videos) exactly as the scan does and prints: whether the model loaded and how
   long that took, where the preview of each file came from (provider thumbnail, ImageDecoder,
-  video frame; on Android 8, which has no ImageDecoder – BitmapFactory) and how long that took,
+  video frame) and how long that took,
   and for each pair the raw cosine of the embeddings, the model's score after rescaling, the
   classic score and the combined one. The text can be selected and copied – it is the data for
   tuning the thresholds.
@@ -186,10 +182,9 @@ take no part in this level.
 
 ## Reading the location and permissions
 
-From Android 10 the system **hides (redacts) the location** in files handed to apps without the
-`ACCESS_MEDIA_LOCATION` permission, and from Android 12 this also applies to files opened
-read-only through a folder pick (SAF). Without the permission every file looks as if it had no
-GPS. That is why the app:
+Android **hides (redacts) the location** in files handed to apps without the
+`ACCESS_MEDIA_LOCATION` permission, and this also applies to files opened read-only through a
+folder pick (SAF). Without the permission every file looks as if it had no GPS. That is why the app:
 
 * asks on the first scan for access to photos and videos and to the location in media (the first
   Geo screen shows the state of the permission and lets you grant it);
@@ -300,15 +295,8 @@ file. When the app had something to restore and failed, the result line says so.
 not restored by a write that failed and was taken back, nor by the repair of an interrupted
 write on start: the file is then as it was before, but with the time of that operation.
 
-Duplicates tells a changed file by its size and modification time, and a position write may
-leave the size as it was. So Geo has Duplicates drop the file's row from its cache
-(`ScanEngine.forget`), and the next scan reads the file afresh. This is done inside the write
-and the undo, before the time is given back: done afterwards, it would be skipped when the app
-is closed in between, and the old row would then pass for the file for good. When the row
-cannot be dropped, the time is not given back, and the result line says that it could not be
-kept. A Duplicates scan that is running at that moment may have read the file before the write;
-it puts nothing of that file into its cache. Other programs that notice a change by the
-modification time (some backup tools) may miss it.
+Programs that notice a change by the size and the modification time (some backup tools) may miss
+a position write, because it can leave both as they were.
 
 ### Write safety and undo
 
@@ -382,8 +370,8 @@ Every write can be reversed and is checked:
    is damaged, the new version of the photo is set aside too (`rewritten_<name>`): whole, it
    may be the only whole copy, and damaged itself, it may still hold what neither the copy nor
    the half-written file has – the message says which of the two it is. The place is
-   `Pictures/PhotoCleaner recovered` (Gallery and any file manager; on Android 9 and earlier the
-   app's own `recovered` folder) – details in `docs/timeline.md`, code in `di/RecoveredFiles`.
+   `Pictures/PhotoCleaner recovered` (Gallery and any file manager) –
+   details in `docs/timeline.md`, code in `di/RecoveredFiles`.
    When they cannot be set aside there, they stay in the app until the next start. A video write
    that was given up: the saved parts are of no use to the user by themselves, but they may be
    the only trace of the original header, so they are not deleted – the entry goes into
@@ -509,8 +497,8 @@ Every write can be reversed and is checked:
 7. **One write at a time.** Every write, undo and start-up repair – in Geo and in Timeline –
    runs under one lock (`di/MediaWrites`), so a write started in one function will not meet a
    write of the other one on the same file.
-8. **A scan does not keep a file read during a write.** Scans do not write, but they keep what
-   they read: in the list on screen or in a cache for next time. The Duplicates scan runs in
+8. **A scan does not keep a file read during a write.** Scans do not write, but what they
+   read stays in the list on screen. The Duplicates scan runs in
    the background also while Geo or Timeline is on screen, and their scans go on after a switch
    to another function. A file read at the moment it is being written is half old and half new:
    it may look unreadable, or like a file without a position or a date. That is why every read

@@ -20,13 +20,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.di.MediaWrites
-import pl.przeor.photocleaner.processing.cacheKeyOf
+import pl.przeor.photocleaner.processing.featureKeyOf
 import pl.przeor.photocleaner.timeline.io.FileTimes
 import pl.przeor.photocleaner.timeline.io.ReplaceJournal
 import pl.przeor.photocleaner.timeline.io.SafOps
@@ -38,9 +36,6 @@ import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneResolver
 import pl.przeor.photocleaner.timeline.model.ZoneSource
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
-import pl.przeor.photocleaner.timeline.scan.ScanCacheStore
-import pl.przeor.photocleaner.timeline.scan.toCache
-import pl.przeor.photocleaner.timeline.scan.toItem
 import pl.przeor.photocleaner.timeline.ui.leavesDateAsItIs
 import pl.przeor.photocleaner.timeline.ui.zoneForNameDate
 import java.io.File
@@ -55,9 +50,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     /** One-off messages for the snackbar. */
     val messages: Flow<UiMessage> = _messages.receiveAsFlow()
     private var scanJob: Job? = null
-
-    /** The time zone the device was set to when the dates of the listed files were read (see `CachedFile.dateReadInDeviceZone`). */
-    private var itemsZone: ZoneId = ZoneId.systemDefault()
 
     /**
      * The last date change, kept so it can be taken back: [item] is the file right after the
@@ -74,16 +66,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     private val app: Application get() = getApplication()
 
-    /**
-     * What the scans learned about each folder, kept between runs. It is tied to the installed
-     * build (its install time): another build may read the metadata differently.
-     */
-    private val scanCache by lazy {
-        val installed = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }.getOrDefault(0L)
-        ScanCacheStore(File(app.noBackupFilesDir, CACHE_DIR), installed)
-    }
-    private val cacheWrites = Mutex()
-    private var cacheVersion = 0L
     /** Files whose date was changed while a scan was running; the scan may have read them before the change. */
     private val changedDuringScan = HashMap<String, MediaItem>()
 
@@ -113,7 +95,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     /** Re-reads the "all files access" permission (call when the app comes back to the foreground). */
     fun refreshFileTimeAccess() {
-        val granted = FileTimes.hasAccess(app)
+        val granted = FileTimes.hasAccess()
         _state.update { if (it.fileTimeAccess == granted) it else it.copy(fileTimeAccess = granted) }
     }
 
@@ -153,12 +135,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         rescan()
     }
 
-    /**
-     * Lists the folder and reads the files that are new or have changed since they were last read;
-     * the rest comes from what is already known (the list on screen, or the cache from an earlier
-     * run, which is shown right away). With [useCache] false every file is read again.
-     */
-    fun rescan(useCache: Boolean = true) {
+    /** Lists the folder and reads every file in it. */
+    fun rescan() {
         val uri = _state.value.folderUri ?: return
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -167,26 +145,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             try {
                 // Not before the start-up repairs are done, whichever way the scan was started.
                 (app as PhotoCleanerApp).container.startupRecovery.await()
-                // A date the file gives without a zone was read as local time of the zone the device
-                // was in then. Once the device is elsewhere it is another moment: read again.
-                val zone = ZoneId.systemDefault()
-                val shown = _state.value.items
-                var known = if (useCache) shown.toCache().filter { itemsZone == zone || !it.dateReadInDeviceZone } else emptyList()
-                if (useCache && shown.isEmpty()) {
-                    val remembered = withContext(Dispatchers.IO) {
-                        runCatching { scanCache.load(uri.toString(), zone.id) }
-                            .onFailure { Log.w(TAG, "Cannot read the scan cache", it) }
-                            .getOrNull()
-                            ?.let { files -> files to files.map { it.toItem(uri) } }
-                    }
-                    if (remembered != null && remembered.first.isNotEmpty()) {
-                        known = remembered.first
-                        itemsZone = zone
-                        _state.update { it.withItems(remembered.second) }
-                    }
-                }
                 val job = coroutineContext.job
-                val scanned = scanner.scan(uri, known.associateBy { it.documentId }) { phase, done, total ->
+                val scanned = scanner.scan(uri) { phase, done, total ->
                     // Called from the scanner's worker threads. A scan that was cancelled (another
                     // folder was opened) must not put its progress over the scan that replaced it:
                     // nobody would take it down again, and the refresh actions would stay disabled.
@@ -194,9 +154,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                 }
                 val items = scanned.items.map { changedDuringScan[it.key] ?: it }
                 changedDuringScan.clear()
-                itemsZone = zone
-                // The confirmation dialog may be open on a file that was shown from memory while
-                // this scan ran, and that the scan did not find again or found with another date.
+                // The confirmation dialog may be open on a file of the list that was shown while this
+                // scan ran, and that the scan did not find again or found with another date.
                 var dropped: Pair<PendingChange, StalePending>? = null
                 _state.update {
                     val stale = it.pending.staleIn(items, it.saving)
@@ -205,7 +164,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         .copy(scan = null, unreadableFolders = scanned.unreadableFolders, pending = if (stale == null) it.pending else null)
                 }
                 dropped?.let { (pending, why) -> send(staleMessage(pending, why)) }
-                saveCache(uri, items)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -315,7 +273,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         s.withItems(s.items.map { if (it.key == updated.key) updated else it })
                             .copy(pending = null, saving = false, undoName = updated.name)
                     }
-                    remember(treeUri, updated)
+                    keepOverScan(treeUri, updated)
                     val message = when (outcome.fileTime) {
                         FileTimes.Result.UPDATED -> app.getString(R.string.date_changed_with_file_time, updated.name)
                         FileTimes.Result.NO_PERMISSION -> app.getString(R.string.date_changed_no_file_time, updated.name)
@@ -338,7 +296,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         val shown = if (seen != null) s.withItems(s.items.map { if (it.key == seen.key) seen else it }) else s
                         shown.copy(pending = null, saving = false)
                     }
-                    if (seen != null) remember(treeUri, seen)
+                    if (seen != null) keepOverScan(treeUri, seen)
                     val reason = e.message ?: e.javaClass.simpleName
                     send(app.getString(if (seen != null) R.string.date_change_failed_date_shown else R.string.date_change_failed, reason))
                 },
@@ -380,7 +338,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                     _state.update { s ->
                         s.withItems(s.items.map { if (it.key == restored.key) restored else it }).copy(saving = false)
                     }
-                    remember(treeUri, restored)
+                    keepOverScan(treeUri, restored)
                     send(app.getString(undoneMessage(fileTime), restored.name))
                 },
                 onFailure = { e ->
@@ -427,7 +385,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         SafOps.rename(app.contentResolver, treeUri, item.uri, item.name, newName)
                     }
                     // Neither name may stand in the results of Duplicates for the file that had it before.
-                    val keys = setOfNotNull(cacheKeyOf(item.uri.toString()), cacheKeyOf(renamed.uri.toString()))
+                    val keys = setOfNotNull(featureKeyOf(item.uri.toString()), featureKeyOf(renamed.uri.toString()))
                     (app as PhotoCleanerApp).container.scanEngine.removeFeatures(keys)
                     scanner.reload(treeUri, item.copy(uri = renamed.uri, documentId = renamed.documentId, name = renamed.name))
                 }
@@ -440,39 +398,20 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                     SingletonImageLoader.get(app).memoryCache?.clear() // nor may that one's preview be shown for it
                     // The list may still have a deleted file of the new name: never two of one key.
                     _state.update { s -> s.withItems(s.items.filter { it.key != renamed.key }.map { if (it.key == item.key) renamed else it }) }
-                    saveCache(treeUri, _state.value.items)
                     send(app.getString(R.string.renamed, renamed.name))
                 },
                 onFailure = { e ->
                     Log.e(TAG, "Renaming ${item.name} failed", e)
                     send(app.getString(R.string.rename_failed, item.name, e.message ?: e.javaClass.simpleName))
-                    rescan() // the folder may not be as the list shows it
+                    if (e !is SafOps.NameTakenException) rescan() // the folder may not be as the list shows it
                 },
             )
         }
     }
 
-    /** Keeps the cache (and a scan that is running) in step with a file this app has just rewritten. */
-    private fun remember(treeUri: Uri, changed: MediaItem) {
-        val current = _state.value
-        if (current.folderUri != treeUri) return
-        if (scanJob?.isActive == true) changedDuringScan[changed.key] = changed
-        saveCache(treeUri, current.items)
-    }
-
-    /** Stores [items] as the cache of [treeUri]; of several lists waiting to be written only the newest is. */
-    private fun saveCache(treeUri: Uri, items: List<MediaItem>) {
-        val version = ++cacheVersion
-        val zone = itemsZone.id
-        viewModelScope.launch {
-            cacheWrites.withLock {
-                if (version != cacheVersion) return@withLock
-                withContext(Dispatchers.IO) {
-                    runCatching { scanCache.save(treeUri.toString(), items.toCache(), zone) }
-                        .onFailure { Log.w(TAG, "Cannot save the scan cache", it) }
-                }
-            }
-        }
+    /** A scan that is running may have read this file before the app rewrote it: what it read is then not used. */
+    private fun keepOverScan(treeUri: Uri, changed: MediaItem) {
+        if (_state.value.folderUri == treeUri && scanJob?.isActive == true) changedDuringScan[changed.key] = changed
     }
 
     /** Drops the pending undo (and the copy of the original it may hold). */
@@ -503,6 +442,5 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         const val PREFS = "phototimeline"
         const val KEY_FOLDER = "tree_uri"
         const val UNDO_DIR = "undo"
-        const val CACHE_DIR = "scan-cache"
     }
 }

@@ -3,8 +3,6 @@ package pl.przeor.photocleaner.analysis
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import pl.przeor.photocleaner.data.db.ImageFeatureEntity
-import pl.przeor.photocleaner.data.db.toByteArray
 import pl.przeor.photocleaner.data.media.ExifReader
 import pl.przeor.photocleaner.data.media.ImageEntry
 
@@ -15,7 +13,7 @@ import pl.przeor.photocleaner.data.media.ImageEntry
  */
 class FeatureExtractor(private val resolver: ContentResolver) {
 
-    fun extract(entry: ImageEntry): ImageFeatureEntity? {
+    fun extract(entry: ImageEntry): ImageFeatures? {
         // 1. Read dimensions only.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val boundsStream = resolver.openInputStream(entry.uri) ?: return null
@@ -44,9 +42,9 @@ class FeatureExtractor(private val resolver: ContentResolver) {
         // 4. Metadata.
         val meta = ExifReader.read(resolver, entry.uri)
 
-        return ImageFeatureEntity(
+        return ImageFeatures(
             key = entry.key,
-            uri = entry.uri.toString(),
+            uri = entry.uri,
             name = entry.name,
             size = entry.size,
             lastModified = entry.lastModified,
@@ -55,11 +53,10 @@ class FeatureExtractor(private val resolver: ContentResolver) {
             aHash = hashes.aHash,
             dHash = hashes.dHash,
             pHash = hashes.pHash,
-            histogram = hashes.histogram.toByteArray(),
+            histogram = hashes.histogram,
             latitude = meta.latitude,
             longitude = meta.longitude,
             takenAt = meta.takenAt,
-            failed = false,
         )
     }
 

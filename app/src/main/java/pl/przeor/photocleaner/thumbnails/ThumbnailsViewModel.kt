@@ -2,7 +2,6 @@ package pl.przeor.photocleaner.thumbnails
 
 import android.app.Application
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.util.Log
@@ -53,7 +52,7 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Makes a thumbnail of every photo that is directly in the picked [folder]. */
     fun start(folder: Uri) {
-        if (_state.value.running || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (_state.value.running) return
         val path = FileTimes.pathFor(app, DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder)))
         if (path == null) { // picked through a shortcut such as Downloads, which gives neither the name nor the location of photos
             _state.value = ThumbnailsState(error = app.getString(R.string.thumbnails_shortcut))

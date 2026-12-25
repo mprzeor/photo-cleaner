@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.data.media
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
@@ -17,11 +16,9 @@ object SystemTrash {
      * OS renames a trashed file in place to ".trashed-<expiry>-<name>". The path a file had
      * before is not among them. That name is free again, and a file that has it now is another
      * one – a photo copied back, or restored from a backup – which is not in the Trash. Best
-     * effort: empty when photo access is not granted or the device predates the Trash
-     * (Android < 11).
+     * effort: empty when photo access is not granted.
      */
     fun trashedImagePaths(resolver: ContentResolver): Set<String> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptySet()
         val out = HashSet<String>()
         val args = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
@@ -43,10 +40,9 @@ object SystemTrash {
 
     /**
      * Whether the given MediaStore item is currently in the Trash.
-     * Null when it cannot be determined (old Android, item gone, no access).
+     * Null when it cannot be determined (item gone, no access).
      */
     fun isTrashed(resolver: ContentResolver, mediaUri: Uri): Boolean? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val args = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
         }
@@ -79,14 +75,12 @@ object SystemTrash {
      * The MediaStore item of the image with [key] – what the Trash is asked to take – or null
      * when the media library has no item at exactly that file's path. Nothing less will do for a
      * file that is about to be moved to the Trash. An item that merely has its name and size is,
-     * among duplicates, most likely the copy in another folder. Null as well on a device that
-     * predates the Trash (Android < 11).
+     * among duplicates, most likely the copy in another folder.
      *
      * Throws when the media library gives no answer at all: that says nothing about the photo,
      * and must not be told to the user as a photo the library does not have.
      */
     fun mediaUriOf(resolver: ContentResolver, key: String): Uri? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val path = pathOf(key) ?: return null
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val found = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DATA}=?", arrayOf(path), null)

@@ -25,8 +25,7 @@ object MetadataReader {
         val camera: CameraInfo,
         /**
          * False when the file could not be opened, so nothing is known about it. That is not a file
-         * without a date: it must not be remembered as one, nor shown as one right after a date
-         * went into it.
+         * without a date: it must not be shown as one right after a date went into it.
          */
         val wasRead: Boolean = true,
     ) {

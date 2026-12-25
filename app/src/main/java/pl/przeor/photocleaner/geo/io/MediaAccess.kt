@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
@@ -13,9 +12,8 @@ import java.io.FileNotFoundException
 /**
  * Opens media files for metadata reading in a way that avoids Android's location redaction.
  *
- * Since Android 10 the media provider strips GPS data from files handed to apps without
- * ACCESS_MEDIA_LOCATION, and since Android 12 read-only opens through the Storage Access
- * Framework are routed through the same provider. Three routes are tried in order:
+ * The media provider strips GPS data from files handed to apps without ACCESS_MEDIA_LOCATION, and
+ * read-only opens through the Storage Access Framework are routed through the same provider. Three routes are tried in order:
  *  1. the MediaStore "original" URI (needs ACCESS_MEDIA_LOCATION; the documented way),
  *  2. a read/write SAF open, which the documents provider serves straight from the file,
  *  3. a plain read-only SAF open.
@@ -47,33 +45,25 @@ object MediaAccess {
     /**
      * False when a file read through [route] may have had its position taken out on the way, so
      * that finding none says nothing about the file itself. That is the read-only open of a file
-     * on the phone's own storage from Android 10 on. The original from the media store and a
+     * on the phone's own storage. The original from the media store and a
      * read/write open show the file as it is stored, and so does a provider elsewhere (cloud
      * storage), which has nothing but read-only to offer. [authority] is that of the document;
      * one of another user of the phone has that user in front (`10@...`) and is the same provider.
      */
-    fun showsPosition(route: Route, authority: String?, sdk: Int = Build.VERSION.SDK_INT): Boolean =
-        route != Route.SAF_R || sdk < Build.VERSION_CODES.Q || authority?.substringAfterLast('@') !in HIDING_AUTHORITIES
+    fun showsPosition(route: Route, authority: String?): Boolean =
+        route != Route.SAF_R || authority?.substringAfterLast('@') !in HIDING_AUTHORITIES
 
     fun hasMediaLocationPermission(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    /** Runtime permissions worth requesting on this Android version (empty when nothing is needed). */
+    /** Runtime permissions worth requesting (empty when nothing is needed). */
     fun permissionsToRequest(context: Context): List<String> {
         if (hasMediaLocationPermission(context)) return emptyList()
-        val wanted = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.ACCESS_MEDIA_LOCATION,
-            )
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> listOf(
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.ACCESS_MEDIA_LOCATION,
-            )
-            else -> emptyList()
-        }
+        val wanted = listOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.ACCESS_MEDIA_LOCATION,
+        )
         return wanted.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     }
 
@@ -95,7 +85,7 @@ object MediaAccess {
         val resolver = context.contentResolver
         return when (route) {
             Route.MEDIA_STORE_ORIGINAL -> {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !hasMediaLocationPermission(context)) return null
+                if (!hasMediaLocationPermission(context)) return null
                 val mediaUri = MediaStore.getMediaUri(context, uri) ?: return null
                 resolver.openFileDescriptor(MediaStore.setRequireOriginal(mediaUri), "r")
             }

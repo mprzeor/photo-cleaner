@@ -57,7 +57,7 @@ fun FilterSheet(
         ) {
             Text("Matching rules", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Changes apply instantly to the cached analysis — no rescan needed.",
+                "Changes apply instantly — no rescan needed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

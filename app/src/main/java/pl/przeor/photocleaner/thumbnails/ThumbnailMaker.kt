@@ -6,9 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.annotation.RequiresApi
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import pl.przeor.photocleaner.di.MediaWrites
@@ -26,7 +24,6 @@ import java.io.IOException
 class ThumbnailMaker(private val context: Context) {
 
     /** Puts the thumbnail of [photo] into [folder]; false when there is a file of its name already, which stays as it is. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     fun make(photo: SafOps.ChildDoc, folder: File): Boolean {
         val thumb = File(folder, ThumbnailNames.thumbOf(photo.name))
         if (thumb.exists()) return false
@@ -59,7 +56,6 @@ class ThumbnailMaker(private val context: Context) {
         if (copy.length() != size) throw IOException("The photo could not be read to the end")
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun shrink(original: File, thumb: File) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(original.path, bounds)
@@ -86,7 +82,6 @@ class ThumbnailMaker(private val context: Context) {
     }
 
     /** A photo of another format than JPEG, turned the way it is to be seen. */
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun decodeUpright(original: File): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(original)) { decoder, info, _ ->
             val (width, height) = ThumbnailNames.fit(info.size.width, info.size.height)
@@ -96,7 +91,7 @@ class ThumbnailMaker(private val context: Context) {
 
     private fun encode(bitmap: Bitmap): ByteArray {
         // Without the HDR gain map: its marks in the metadata would not fit those of the original.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) bitmap.gainmap = null
+        bitmap.gainmap = null
         val jpeg = ByteArrayOutputStream()
         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)) throw IOException("The thumbnail cannot be encoded")
         return jpeg.toByteArray()

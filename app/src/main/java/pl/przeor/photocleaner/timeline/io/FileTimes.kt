@@ -1,12 +1,9 @@
 package pl.przeor.photocleaner.timeline.io
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
@@ -21,7 +18,7 @@ import kotlin.math.abs
  * Samsung Gallery (and some other apps) date videos by the file's modification time rather than
  * by the MP4 metadata, so a file whose date was just edited would otherwise show up "today".
  * The Storage Access Framework offers no way to set file times, so this needs a real path and
- * the "all files access" permission (API 30+) or WRITE_EXTERNAL_STORAGE (older devices).
+ * the "all files access" permission.
  */
 object FileTimes {
     private const val TAG = "FileTimes"
@@ -29,21 +26,13 @@ object FileTimes {
 
     enum class Result { UPDATED, NO_PERMISSION, UNSUPPORTED_LOCATION, FAILED }
 
-    fun hasAccess(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
+    fun hasAccess(): Boolean = Environment.isExternalStorageManager()
 
-    /** Intents that open the system screen granting "all files access" (API 30+), most specific first. */
-    fun accessSettingsIntents(context: Context): List<Intent> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        return listOf(
-            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
-            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-        )
-    }
+    /** Intents that open the system screen granting "all files access", most specific first. */
+    fun accessSettingsIntents(context: Context): List<Intent> = listOf(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
+        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+    )
 
     /** Filesystem path of a document served by the external-storage provider, or null for anything else. */
     fun pathFor(context: Context, documentUri: Uri): File? {
@@ -60,7 +49,6 @@ object FileTimes {
     }
 
     private fun volumeDirectory(context: Context, uuid: String): File? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val manager = context.getSystemService(StorageManager::class.java) ?: return null
         return manager.storageVolumes.firstOrNull { it.uuid.equals(uuid, ignoreCase = true) }?.directory
     }
@@ -74,7 +62,7 @@ object FileTimes {
         val file = pathFor(context, documentUri)
         when {
             file == null -> Result.UNSUPPORTED_LOCATION
-            !hasAccess(context) -> Result.NO_PERMISSION
+            !hasAccess() -> Result.NO_PERMISSION
             !file.isFile -> Result.UNSUPPORTED_LOCATION
             else -> {
                 val ok = setModified(file, epochMillis)
@@ -99,7 +87,7 @@ object FileTimes {
      */
     fun modified(context: Context, documentUri: Uri): Long? = try {
         val file = pathFor(context, documentUri)
-        if (file == null || !hasAccess(context)) null else modifiedOf(file)
+        if (file == null || !hasAccess()) null else modifiedOf(file)
     } catch (e: Exception) {
         Log.w(TAG, "Cannot read the file time of $documentUri", e)
         null

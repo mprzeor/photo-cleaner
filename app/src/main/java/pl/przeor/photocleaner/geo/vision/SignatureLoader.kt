@@ -2,18 +2,13 @@ package pl.przeor.photocleaner.geo.vision
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
 import android.graphics.Point
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.annotation.RequiresApi
-import androidx.exifinterface.media.ExifInterface
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -86,47 +81,16 @@ class SignatureLoader(private val context: Context, private val embedder: Semant
                 thumbnailProblem = "provider thumbnail: ${e.javaClass.simpleName}"
             }
         }
-        val fallback = if (isVideo) videoFrame(uri)?.let { it to "video frame" } else decodePhoto(uri)
+        val fallback = if (isVideo) videoFrame(uri)?.let { it to "video frame" } else decodePhoto(uri) to "ImageDecoder"
         return fallback?.let { (bitmap, source) -> bitmap to (thumbnailProblem?.let { "$source ($it)" } ?: source) }
     }
 
-    private fun decodePhoto(uri: Uri): Pair<Bitmap, String>? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return decodeWithImageDecoder(uri) to "ImageDecoder"
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        // A bounds-only pass returns no bitmap by design, so only a missing stream ends it here.
-        (resolver.openInputStream(uri) ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
-        return rotateByExif(bitmap, uri) to "BitmapFactory"
-    }
-
     /** ImageDecoder applies the EXIF orientation itself and decodes HEIC. */
-    @RequiresApi(Build.VERSION_CODES.P)
-    private fun decodeWithImageDecoder(uri: Uri): Bitmap =
+    private fun decodePhoto(uri: Uri): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSampleSize(sampleSize(info.size.width, info.size.height))
         }
-
-    private fun rotateByExif(bitmap: Bitmap, uri: Uri): Bitmap {
-        val exif = try {
-            context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
-        } catch (e: Exception) {
-            null
-        } ?: return bitmap
-        val degrees = exif.rotationDegrees
-        val flipped = exif.isFlipped
-        if (degrees == 0 && !flipped) return bitmap
-        val matrix = Matrix().apply {
-            if (flipped) preScale(-1f, 1f)
-            postRotate(degrees.toFloat())
-        }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated !== bitmap) bitmap.recycle()
-        return rotated
-    }
 
     /** A frame at 10 % of the clip – the same one the preview in the UI shows. */
     private fun videoFrame(uri: Uri): Bitmap? {
@@ -135,11 +99,7 @@ class SignatureLoader(private val context: Context, private val embedder: Semant
             retriever.setDataSource(context, uri)
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val timeUs = if (durationMs > 0) durationMs * 100L else 1_000_000L
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB, THUMB)
-            } else {
-                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            }
+            return retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB, THUMB)
         } finally {
             retriever.release()
         }

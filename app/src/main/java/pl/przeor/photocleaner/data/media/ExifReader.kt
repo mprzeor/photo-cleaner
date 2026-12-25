@@ -40,8 +40,7 @@ object ExifReader {
      *
      * EXIF dates carry no time zone. With a usable [offset] ("+02:00") the result is the exact
      * moment; without one the text is read as if it were UTC. This is what ExifInterface's own
-     * date getters do – they are not public API, so the same rules live here, and the fingerprint
-     * cache keeps holding the values it was filled with.
+     * date getters do – they are not public API, so the same rules live here.
      */
     internal fun parseDateTime(dateTime: String?, subSeconds: String?, offset: String?): Long? {
         if (dateTime == null || !NON_ZERO.matches(dateTime)) return null
