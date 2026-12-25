@@ -29,7 +29,8 @@ HEIC, PNG and WebP store their metadata in other ways. The usual EXIF fields, th
 ASCII is lost. The picture is turned upright.
 
 Two things do not fit into a smaller copy and are left out together with their marks in XMP: the
-HDR gain map and the video of a motion photo.
+HDR gain map and the video of a motion photo. Only a JPEG that is copied as it is, because it is no
+larger than 2048 pixels, keeps both: the file is whole, so the marks fit what is in it.
 
 ## Permissions
 
