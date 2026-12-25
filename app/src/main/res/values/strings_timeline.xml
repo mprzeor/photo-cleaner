@@ -30,7 +30,8 @@
     <string name="hint_drag">Long-press a thumbnail and drag it onto another day or between other files to change its capture date. Long-press and release a red-framed file in place to give it the date from its file name.</string>
     <string name="legend_undated">red = no date in metadata</string>
     <string name="legend_foreign">blue = not from a Samsung Galaxy</string>
-    <string name="stats">Files: %1$d · no date: %2$d · not Samsung: %3$d</string>
+    <string name="legend_other_name">green = not named like 20260131_142530.jpg</string>
+    <string name="stats">Files: %1$d · no date: %2$d · not Samsung: %3$d · other name: %4$d</string>
 
     <string name="details_taken">Capture date</string>
     <string name="details_zone">Time zone</string>
@@ -52,6 +53,10 @@
     <string name="details_open">Open</string>
     <string name="details_close">Close</string>
     <string name="details_set_name_date">Use the date from the file name</string>
+    <string name="details_rename">Rename to %1$s</string>
+    <string name="details_rename_no_date">The file cannot be renamed: the new name is made of the capture date, and none could be read from its metadata</string>
+    <string name="renamed">Renamed to %1$s</string>
+    <string name="rename_failed">Could not rename %1$s: %2$s</string>
     <string name="day_count">%1$d</string>
     <string name="day_undated">%1$d without a date</string>
     <string name="drop_hint">Drop on a day or next to a file</string>

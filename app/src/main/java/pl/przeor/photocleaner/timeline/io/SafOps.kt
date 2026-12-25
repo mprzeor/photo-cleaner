@@ -61,6 +61,32 @@ object SafOps {
             if (cursor.moveToFirst()) readRow(treeUri, cursor) else null
         }
 
+    class NameTakenException(name: String) : IOException("This folder already has a file named $name")
+
+    /**
+     * Gives the document the name [newName] and returns it as it then is. The phone's storage
+     * never overwrites a file: when the name is taken, it adds a number to it. The document then
+     * gets its old name back, and this throws.
+     */
+    fun rename(resolver: ContentResolver, treeUri: Uri, document: Uri, oldName: String, newName: String): ChildDoc {
+        // On the phone's storage an id is a path, so it tells where a file of the new name would be.
+        val wanted = DocumentsContract.getDocumentId(document).removeSuffix(oldName) + newName
+        val inTheWay = runCatching { queryDocument(resolver, treeUri, DocumentsContract.buildDocumentUriUsingTree(treeUri, wanted)) }
+        if (inTheWay.getOrNull() != null) throw NameTakenException(newName)
+        return renameExactly(document, oldName, newName) { uri, name ->
+            DocumentsContract.renameDocument(resolver, uri, name)?.let { queryDocument(resolver, treeUri, it) }
+                ?: throw IOException("The storage did not rename the file")
+        }
+    }
+
+    /** [rename], with [give] having the storage rename a document. */
+    internal fun renameExactly(document: Uri, oldName: String, newName: String, give: (Uri, String) -> ChildDoc): ChildDoc {
+        val renamed = give(document, newName)
+        if (renamed.name == newName) return renamed
+        val _ = give(renamed.uri, oldName)
+        throw NameTakenException(newName)
+    }
+
     /**
      * True only when the document is known to be gone: its provider says so, while the place it
      * was in is there (see [Presence.isGone]). A document that cannot be opened is not thereby
