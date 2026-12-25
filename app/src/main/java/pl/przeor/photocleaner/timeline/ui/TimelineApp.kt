@@ -378,7 +378,7 @@ private fun CenteredMessage(text: String) {
 }
 
 /** Starts the first of [intents] that resolves to an activity. */
-private fun openFirstAvailable(context: Context, intents: List<Intent>) {
+internal fun openFirstAvailable(context: Context, intents: List<Intent>) {
     for (intent in intents) {
         try {
             context.startActivity(intent)

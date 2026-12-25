@@ -12,6 +12,8 @@ import pl.przeor.photocleaner.di.AppContainer
 import pl.przeor.photocleaner.di.RecoveredFiles
 import pl.przeor.photocleaner.geo.GeoFinderViewModel
 import pl.przeor.photocleaner.geo.ui.GeoFinderApp
+import pl.przeor.photocleaner.thumbnails.ThumbnailsScreen
+import pl.przeor.photocleaner.thumbnails.ThumbnailsViewModel
 import pl.przeor.photocleaner.timeline.TimelineViewModel
 import pl.przeor.photocleaner.timeline.ui.TimelineApp
 import pl.przeor.photocleaner.ui.home.HomeScreen
@@ -28,10 +30,11 @@ object Routes {
     const val RESULTS = "results"
     const val GEO = "geo"
     const val TIMELINE = "timeline"
+    const val THUMBNAILS = "thumbnails"
 }
 
 /**
- * [activityScope] holds the view models of Geo and Timeline. They live as long as the activity,
+ * [activityScope] holds the view models of Geo, Timeline and Thumbnails. They live as long as the activity,
  * not as long as their screen is open, so a scan or a half-done review is still there after a
  * look at the start screen or at another function. (Duplicates keeps its scan in [AppContainer].)
  */
@@ -48,6 +51,7 @@ fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
                         AppFunction.DUPLICATES -> Routes.DUPLICATES
                         AppFunction.GEO -> Routes.GEO
                         AppFunction.TIMELINE -> Routes.TIMELINE
+                        AppFunction.THUMBNAILS -> Routes.THUMBNAILS
                     }
                     navController.navigate(route) { launchSingleTop = true }
                 },
@@ -82,6 +86,10 @@ fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
         composable(Routes.TIMELINE) {
             val vm: TimelineViewModel = viewModel(viewModelStoreOwner = activityScope)
             TimelineApp(viewModel = vm, onBack = backToStart)
+        }
+        composable(Routes.THUMBNAILS) {
+            val vm: ThumbnailsViewModel = viewModel(viewModelStoreOwner = activityScope)
+            ThumbnailsScreen(viewModel = vm, onBack = backToStart)
         }
     }
 }
