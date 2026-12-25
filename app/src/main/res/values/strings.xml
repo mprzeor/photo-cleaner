@@ -36,6 +36,7 @@
     <string name="thumbnails_no_year">The name of the folder “%1$s” does not begin with a year, so there is no telling where its thumbnails go.</string>
     <string name="thumbnails_shortcut">This folder was opened through a shortcut. Choose it again through the phone’s storage: open the menu of the folder picker and tap the name of the phone.</string>
     <string name="thumbnails_own_folder">This is a folder with thumbnails. Choose the one with the originals.</string>
+    <string name="thumbnails_same_name">another photo here has the same name with a different ending, and the thumbnail is of that one</string>
     <string name="thumbnails_stop">Stop</string>
     <string name="thumbnails_counts">Photos: %1$d of %2$d · made: %3$d · already there: %4$d</string>
     <string name="thumbnails_raw">Raw files left out: %1$d</string>

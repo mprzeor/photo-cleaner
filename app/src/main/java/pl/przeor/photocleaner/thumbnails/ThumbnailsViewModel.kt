@@ -25,6 +25,7 @@ import pl.przeor.photocleaner.timeline.io.FileTimes
 import pl.przeor.photocleaner.timeline.io.SafOps
 import pl.przeor.photocleaner.timeline.scan.MediaTypes
 import java.io.File
+import java.io.IOException
 
 /** What the Thumbnails screen shows: the run under way, or how the last one went. */
 data class ThumbnailsState(
@@ -81,9 +82,14 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
                         .partition { ThumbnailNames.isRaw(it.name) }
                 }
                 _state.update { it.copy(total = photos.size, raw = raw.size) }
+                val names = HashSet<String>()
                 for (photo in photos) {
                     withContext(Dispatchers.IO) {
-                        val made = runCatching { maker.make(photo, directory) }
+                        val made = runCatching {
+                            // a.heic beside a.jpg: said, not passed over as if it had its thumbnail already.
+                            if (!names.add(ThumbnailNames.thumbOf(photo.name).lowercase())) throw IOException(app.getString(R.string.thumbnails_same_name))
+                            maker.make(photo, directory)
+                        }
                         // In here, so that the photo in hand is counted after Stop as well.
                         _state.update { s ->
                             made.fold(

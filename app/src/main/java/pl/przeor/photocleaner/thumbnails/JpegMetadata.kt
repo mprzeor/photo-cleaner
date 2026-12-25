@@ -20,9 +20,8 @@ object JpegMetadata {
     private val KEPT = setOf(APP1, 0xFFED, 0xFFFE) // EXIF and XMP, IPTC, comment
     private val XMP = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.ISO_8859_1)
     private val OTHER_PARTS = Regex(
-        """\s+(?:hdrgm:Version|G?Camera:(?:Motion|Micro)\w+)="[^"]*"""" +
-            """|<(hdrgm:Version|G?Camera:(?:Motion|Micro)\w+)>[^<]*</\1>""" +
-            """|<(G?Container:Directory)[\s\S]*?</\2>""",
+        """\s+(?:hdrgm:\w+|G?Camera:(?:Motion|Micro)\w+)="[^"]*"""" +
+            """|<(hdrgm:\w+|G?Camera:(?:Motion|Micro)\w+|G?Container:Directory)\b[^>]*>[\s\S]*?</\1>""",
     )
 
     /** The segments of [jpeg] to keep, ready to be written. */

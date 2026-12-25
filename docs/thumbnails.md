@@ -11,7 +11,8 @@ Makes smaller copies of the photos in one folder. Code:
 - **Which files:** the photos directly in the picked folder. Subfolders, videos, raw files
   (DNG and the like) and photos in the system Trash are left out.
 - **Names:** `_thumb` is added and the copy is always a JPEG: `a.jpg` gives `a_thumb.jpg`,
-  `a_lr.jpg` gives `a_lr_thumb.jpg`, `a.heic` gives `a_thumb.jpg`.
+  `a_lr.jpg` gives `a_lr_thumb.jpg`, `a.heic` gives `a_thumb.jpg`. When a folder has both `a.jpg` and
+  `a.heic`, only one gets a thumbnail and the other is listed as left without one.
 - **Size:** the longer side is at most 2048 pixels. A JPEG that is no larger is copied as it is.
 - **A file that is already there is left alone** and its photo is skipped, so a run that was
   stopped goes on from where it was when the folder is picked again.

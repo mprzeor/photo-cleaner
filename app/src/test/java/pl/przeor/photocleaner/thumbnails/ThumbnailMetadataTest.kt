@@ -63,9 +63,10 @@ class ThumbnailMetadataTest {
 
     @Test
     fun `the marks are known under both prefixes and as elements`() {
-        val xmp = """<a Camera:MotionPhoto="1" Camera:MicroVideoOffset="9" GCamera:Other="2"><GCamera:MotionPhoto>1</GCamera:MotionPhoto>""" +
-            """<GContainer:Directory><b/></GContainer:Directory><hdrgm:Version>1.0</hdrgm:Version></a>"""
-        assertArrayEquals(segment(0xE1, (xmpHeader + """<a GCamera:Other="2"></a>""").toByteArray()), JpegMetadata.ofXmp(xmp.toByteArray()))
+        val xmp = """<a xmlns:hdrgm="x" hdrgm:Gamma="1.0" Camera:MotionPhoto="1" Camera:MicroVideoOffset="9" GCamera:Other="2"><GCamera:MotionPhoto>1</GCamera:MotionPhoto>""" +
+            """<GContainer:Directory><b/></GContainer:Directory><hdrgm:Version>1.0</hdrgm:Version>""" +
+            """<hdrgm:GainMapMax><rdf:Seq><rdf:li>2.1</rdf:li></rdf:Seq></hdrgm:GainMapMax></a>"""
+        assertArrayEquals(segment(0xE1, (xmpHeader + """<a xmlns:hdrgm="x" GCamera:Other="2"></a>""").toByteArray()), JpegMetadata.ofXmp(xmp.toByteArray()))
     }
 
     @Test
