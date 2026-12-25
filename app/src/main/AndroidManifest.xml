@@ -32,8 +32,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Timeline, optional: lets the app set a file's modification time to its new capture date,
-         which Samsung Gallery uses as the date of a video. Asked for only from the Timeline
-         screen; everything else works without it. -->
+         which Samsung Gallery uses as the date of a video. Thumbnails cannot work without it: it
+         creates folders under Photos in the phone's storage and keeps the time of each file. Asked
+         for only from these two screens; everything else works without it. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

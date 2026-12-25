@@ -1,6 +1,6 @@
 # PhotoCleaner - photo tools for Android
 
-One app with three functions for a photo library on the phone. It opens with a start screen that
+One app with four functions for a photo library on the phone. It opens with a start screen that
 offers the choice between them:
 
 | Function | What it does | Details |
@@ -8,35 +8,36 @@ offers the choice between them:
 | **Duplicates** | Finds photos of the same scene taken several times (bursts, retakes, re-saves), groups them and lets you delete everything but the best shot. | [below](#duplicates) |
 | **Geo** | Finds photos and videos without a location and adds one: copied from a similar file (matched by name and time, or by how it looks) or set by hand on a map. | [docs/geo.md](docs/geo.md) |
 | **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. Files can be renamed after their capture date. | [docs/timeline.md](docs/timeline.md) |
+| **Thumbnails** | Makes copies of the photos in a folder that are at most 2048 pixels wide or high, with their metadata and location, in `Photos/<year>/<folder>`. | [docs/thumbnails.md](docs/thumbnails.md) |
 
 Every function works on a folder you pick with the system picker (Storage Access Framework) and
-includes its subfolders. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before
+includes its subfolders – Thumbnails takes only the photos directly in it. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before
 they were merged into this one.
 
 Kotlin · Jetpack Compose · Material 3 · Room · Coroutines · Coil · MediaPipe · osmdroid · minSdk 26
 
 ---
 
-## One app, three functions
+## One app, four functions
 
 - **Start screen** (`ui/start/StartScreen.kt`): one card per function. The Back arrow in a
   function's title bar, or the system Back gesture, returns to it.
 - **One activity, one navigation graph** (`ui/navigation/AppNavGraph.kt`): `start`, `duplicates`,
-  `results`, `geo`, `timeline`.
+  `results`, `geo`, `timeline`, `thumbnails`.
 - **Each function keeps its own folder choice and its own state.** Leaving a function does not
-  stop or reset it: a Duplicates scan lives in `AppContainer`, and the view models of Geo and
-  Timeline are scoped to the activity, so a running scan or a half-done review is still there
+  stop or reset it: a Duplicates scan lives in `AppContainer`, and the view models of Geo,
+  Timeline and Thumbnails are scoped to the activity, so a running scan or a half-done review is still there
   when you come back.
 - **Interrupted writes are repaired when the app starts** (`di/StartupRecovery.kt`), before any
   function opens. Geo puts back files whose write was cut short, then Timeline completes saves
   that were interrupted. As separate apps each did this for itself on start; in one app the
   repairs run first so that no function reads or changes a file another one has yet to repair:
-  every scan (Duplicates, Geo, Timeline) and Geo's diagnostics wait for them. What was repaired
+  every scan (Duplicates, Geo, Timeline), Thumbnails and Geo's diagnostics wait for them. What was repaired
   is reported on the screen of the function it belongs to.
 - **Geo and Timeline write to the same files, so each checks before it writes or undoes.** Every
   write, undo and start-up repair of either function runs under one lock (`di/MediaWrites.kt`),
   so two of them never overlap. A scan does not write, but it keeps what it read, so every
-  file a scan of any of the three functions reads goes through `MediaWrites.reading`: a read
+  file a scan or Thumbnails reads goes through `MediaWrites.reading`: a read
   that a write came across is done again, and what it gave is not kept. What either function could not finish on a file – for Timeline a
   whole-file save or an in-place write that was cut short, for Geo a write it could not take
   back – is settled before either function writes to that file again
@@ -107,10 +108,10 @@ declares the following for what the grant does not cover.
 
 | Permission | Used by | Why |
 |---|---|---|
-| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE` (up to Android 12) | Duplicates, Geo | Duplicates locates a photo in MediaStore to move it to the system Trash. Geo needs them together with the next one. |
-| `ACCESS_MEDIA_LOCATION` | Geo | Without it Android removes the location from what the app reads, and files that have one would look as if they had none. |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE` (up to Android 12) | Duplicates, Geo, Thumbnails | Duplicates locates a photo in MediaStore to move it to the system Trash. Geo and Thumbnails need them together with the next one. |
+| `ACCESS_MEDIA_LOCATION` | Geo, Thumbnails | Without it Android removes the location from what the app reads: files that have one would look as if they had none, and thumbnails would lose it. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
-| `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (up to Android 10) | Timeline, Geo | Optional, asked for only from the Timeline screen: lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. With it Geo gives a file back the modification time it had before a position was written to it. Google Play restricts this permission. |
+| `MANAGE_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` (up to Android 10) | Timeline, Geo, Thumbnails | Asked for only from the Timeline screen, where it is optional, and from Thumbnails, which needs it to create folders under `Photos`. It lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. With it Geo gives a file back the modification time it had before a position was written to it. Google Play restricts this permission. |
 
 A copy the app has to set aside (see above) is added to the shared `Pictures`, `Movies` or
 `Download` folder through MediaStore, which needs no permission on Android 10 and later. The
@@ -153,7 +154,7 @@ repository and downloads Gradle 9.9.4 on first use.
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`. The unit tests run on the JVM, without a phone,
-and cover all three functions and the start-up repair. For the duplicate finder that is the image
+and cover all four functions and the start-up repair. For the duplicate finder that is the image
 hashes, the matching rules, the grouping, the EXIF date reader and the fingerprint cache on a real
 SQLite database; the scan itself and the screens are not covered.
 
@@ -197,7 +198,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ FolderListing.kt         lists a folder whole: waits for a provider that is still loading it
 │  └─ RecoveredFiles.kt        where copies go that can no longer be written where they belong
 ├─ ui/
-│  ├─ start/StartScreen.kt     the start screen: choice between the three functions
+│  ├─ start/StartScreen.kt     the start screen: choice between the four functions
 │  ├─ navigation/AppNavGraph.kt
 │  ├─ home/                    Duplicates: HomeScreen, HomeViewModel
 │  ├─ results/                 Duplicates: ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
@@ -221,10 +222,11 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ GeoFinderViewModel.kt, FixOperations.kt, GeoBackups.kt, ReviewCounts.kt, UiState.kt
 │  ├─ io/  meta/  model/  safety/  scan/  vision/
 │  └─ ui/                      GeoFinderApp (root), ReviewScreen, LocationPicker, FullScreenViewer
-└─ timeline/                   Timeline - see docs/timeline.md
-   ├─ TimelineViewModel.kt, UiState.kt
-   ├─ io/  meta/  model/  scan/
-   └─ ui/                      TimelineApp (root), TimelineGrid, dialogs
+├─ timeline/                   Timeline - see docs/timeline.md
+│  ├─ TimelineViewModel.kt, UiState.kt
+│  ├─ io/  meta/  model/  scan/
+│  └─ ui/                      TimelineApp (root), TimelineGrid, dialogs
+└─ thumbnails/                 Thumbnails - see docs/thumbnails.md
 ```
 
 ---

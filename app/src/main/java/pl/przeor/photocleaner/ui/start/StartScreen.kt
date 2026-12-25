@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +56,7 @@ enum class AppFunction(
     DUPLICATES(R.string.function_duplicates, R.string.function_duplicates_description, Icons.Default.PhotoLibrary),
     GEO(R.string.function_geo, R.string.function_geo_description, Icons.Default.Place),
     TIMELINE(R.string.function_timeline, R.string.function_timeline_description, Icons.Default.DateRange),
+    THUMBNAILS(R.string.function_thumbnails, R.string.function_thumbnails_description, Icons.Default.PhotoSizeSelectLarge),
 }
 
 /**
