@@ -58,6 +58,13 @@ data class MediaItem(
     /** False (blue frame) unless the metadata shows a Samsung Galaxy camera. */
     val fromSamsungGalaxy: Boolean get() = camera.isSamsungGalaxy
 
+    /** False (green frame) when the file is not named the way the camera of a Samsung Galaxy names its files. */
+    val hasCameraName: Boolean get() = CameraFileName.matches(name)
+
+    /** The name such a camera would have given this file; null when it has one, or no capture date to make it of. */
+    fun cameraName(zone: ZoneId): String? =
+        takenAt?.takeUnless { hasCameraName }?.let { CameraFileName.of(it, zone, name) }
+
     /** The time this file is shown at on the timeline. */
     val timelineTime: Long get() = takenAt ?: nameDate ?: lastModified
 

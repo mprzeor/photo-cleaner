@@ -1,13 +1,11 @@
 package pl.przeor.photocleaner.timeline.ui
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +37,8 @@ fun MediaDetailsDialog(
     zone: ZoneInfo,
     onOpen: () -> Unit,
     onSetNameDate: (() -> Unit)?,
+    canRename: Boolean,
+    onRename: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val deviceZone = remember { ZoneId.systemDefault() }
@@ -55,10 +55,7 @@ fun MediaDetailsDialog(
             ) {
                 Box(Modifier.fillMaxWidth().height(220.dp).clip(shape)) {
                     Thumbnail(item, Modifier.fillMaxSize(), sizePx = 1024, contentScale = ContentScale.Fit)
-                    if (!item.hasMetadataDate) Box(Modifier.fillMaxSize().border(3.dp, UndatedRed, shape))
-                    if (!item.fromSamsungGalaxy) {
-                        Box(Modifier.fillMaxSize().padding(if (item.hasMetadataDate) 0.dp else 3.dp).border(3.dp, ForeignBlue, shape))
-                    }
+                    MarkFrames(item, shape)
                 }
 
                 DetailRow(
@@ -97,6 +94,16 @@ fun MediaDetailsDialog(
                         Formats.dateTime(item.lastModified, deviceZone),
                     ),
                 )
+                val newName = item.cameraName(zone.zone)
+                if (newName != null) {
+                    TextButton(onClick = { onRename(newName) }, enabled = canRename) { Text(stringResource(R.string.details_rename, newName)) }
+                } else if (!item.hasCameraName) {
+                    Text(
+                        text = stringResource(R.string.details_rename_no_date),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (onSetNameDate != null) {
                     TextButton(onClick = onSetNameDate) { Text(stringResource(R.string.details_set_name_date)) }
                 }

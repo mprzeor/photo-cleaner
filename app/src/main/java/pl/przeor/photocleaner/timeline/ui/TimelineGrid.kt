@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.timeline.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -407,12 +406,7 @@ private fun MediaCell(
             },
     ) {
         Thumbnail(item, Modifier.fillMaxSize())
-        // Red frame: no capture date in the metadata. Blue frame: not taken with a Samsung Galaxy
-        // (drawn inside the red one when both apply).
-        if (!item.hasMetadataDate) Box(Modifier.fillMaxSize().border(3.dp, UndatedRed, shape))
-        if (!item.fromSamsungGalaxy) {
-            Box(Modifier.fillMaxSize().padding(if (item.hasMetadataDate) 0.dp else 3.dp).border(3.dp, ForeignBlue, shape))
-        }
+        MarkFrames(item, shape)
         if (!item.hasMetadataDate) {
             Icon(
                 imageVector = Icons.Default.Warning,
@@ -474,10 +468,7 @@ private fun DragOverlay(drag: DragState) {
             },
     ) {
         Thumbnail(item, Modifier.fillMaxSize())
-        if (!item.hasMetadataDate) Box(Modifier.fillMaxSize().border(3.dp, UndatedRed, cardShape))
-        if (!item.fromSamsungGalaxy) {
-            Box(Modifier.fillMaxSize().padding(if (item.hasMetadataDate) 0.dp else 3.dp).border(3.dp, ForeignBlue, cardShape))
-        }
+        MarkFrames(item, cardShape)
     }
 
     val newTime = drag.newTime

@@ -7,7 +7,7 @@ offers the choice between them:
 |---|---|---|
 | **Duplicates** | Finds photos of the same scene taken several times (bursts, retakes, re-saves), groups them and lets you delete everything but the best shot. | [below](#duplicates) |
 | **Geo** | Finds photos and videos without a location and adds one: copied from a similar file (matched by name and time, or by how it looks) or set by hand on a map. | [docs/geo.md](docs/geo.md) |
-| **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. | [docs/timeline.md](docs/timeline.md) |
+| **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. Files can be renamed after their capture date. | [docs/timeline.md](docs/timeline.md) |
 
 Every function works on a folder you pick with the system picker (Storage Access Framework) and
 includes its subfolders. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before

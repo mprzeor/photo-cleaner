@@ -15,7 +15,8 @@ Button names and labels are given here as they appear on screen. The function:
 6. asks for confirmation before it writes, showing the old and the new date,
 7. marks files without a date in the metadata with a red frame (on the timeline they then stand by the date from the file name or by the modification time),
 8. marks files that do not come from a Samsung Galaxy with a blue frame. It reads the maker of a photo from EXIF `Make`/`Model`, and of a video from the keys `com.android.manufacturer`/`com.android.model`, the iTunes tags `©mak`/`©mod` (old iPhones), the Samsung Camera atom `smta` (the model in `mdln`) and the `auth` field ("Galaxy S23 Ultra"). SEF data alone (`sefd`/the `SEFT` trailer) is not enough – the editor of Samsung Gallery adds it to other makers' videos too. No maker = blue frame; the details window explains where the result comes from,
-9. on a tap on a thumbnail shows the details: a larger preview, the capture date, the time zone and its source, the camera, the name and size of the file, and an "Open" button.
+9. marks files that are not named the way the camera of a Samsung Galaxy names them (`20260131_142530.jpg`) with a green frame, and gives them such a name on request,
+10. on a tap on a thumbnail shows the details: a larger preview, the capture date, the time zone and its source, the camera, the name and size of the file, and an "Open" button.
 
 ## How dragging works
 
@@ -28,6 +29,16 @@ Button names and labels are given here as they appear on screen. The function:
 - A file with a red frame that is held and released in place (with no drop target) gets a proposal of the date from its file name (`IMG_20240501_120000.jpg` → 1 May 2024, 12:00:00), read as local time in the zone of the nearest file on the timeline that has a zone of its own. The neighbour is looked for in the whole folder, also when the "Show only files without a date" filter is on – among files without a date alone there is nobody to borrow a zone from. When the name holds no date, a message appears.
 - In the confirmation dialog two sliders let you adjust the hour and the minutes of the new date (the seconds stay).
 - The fast-scroll handle appears at the right edge while the list is scrolled; it can be grabbed and dragged, and a bubble shows the day under the thumb.
+
+## File names
+
+The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame.
+
+- A name that another file of the folder has is refused; no file is overwritten and no number is added.
+- The button is disabled while the folder is being read. The date is read from the file once more before the rename, which is refused when the list shows another one.
+- After a rename the last date change of that file can no longer be undone.
+- Duplicates leaves the file out of its results until its next scan. A Geo review that is open still has the file under its old name and reports an error when it is to use it; a new scan finds it again.
+- Only files with a green frame are renamed. A name that is given up then never has the camera's form, so the app never gives it to another file, and what an open Geo review holds under an old name does not go to the wrong photo.
 
 ## Time zone
 

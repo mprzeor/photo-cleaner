@@ -95,4 +95,15 @@ class MediaItemTest {
         assertEquals(ZoneOffset.ofHours(2), named.zoneOffset)
         assertFalse(named.borrowsZone)
     }
+
+    @Test
+    fun `only a file with another name and a capture date is offered a new name`() {
+        val dated = undated.copy(takenAt = written)
+
+        assertEquals("20240501_120000.jpg", dated.cameraName(warsaw))
+        assertEquals("no date in the metadata, whatever its name says", null, undated.cameraName(warsaw))
+        // Never one named by the camera, also when the date differs: a name that is given up is
+        // then never one this app gives to another file.
+        assertEquals(null, dated.copy(name = "20240501_120001.jpg").cameraName(warsaw))
+    }
 }

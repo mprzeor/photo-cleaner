@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -115,6 +116,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
     }
     val undatedCount = remember(state.items) { state.items.count { !it.hasMetadataDate } }
     val foreignCount = remember(state.items) { state.items.count { !it.fromSamsungGalaxy } }
+    val otherNameCount = remember(state.items) { state.items.count { !it.hasCameraName } }
 
     Scaffold(
         topBar = {
@@ -146,7 +148,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                                 tint = if (state.showOnlyUndated) UndatedRed else LocalContentColor.current,
                             )
                         }
-                        IconButton(onClick = { viewModel.rescan() }, enabled = state.scan == null) {
+                        IconButton(onClick = { viewModel.rescan() }, enabled = state.scan == null && !state.saving) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.rescan))
                         }
                     }
@@ -177,7 +179,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                             if (state.folderUri != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.menu_full_rescan)) },
-                                    enabled = state.scan == null,
+                                    enabled = state.scan == null && !state.saving,
                                     onClick = {
                                         menuOpen = false
                                         viewModel.rescan(useCache = false)
@@ -233,7 +235,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     CenteredMessage(stringResource(if (state.unreadableFolders > 0) R.string.no_media_readable else R.string.no_media))
                 state.items.isEmpty() -> Unit
                 else -> {
-                    HintBar(total = state.items.size, undated = undatedCount, foreign = foreignCount)
+                    HintBar(total = state.items.size, undated = undatedCount, foreign = foreignCount, otherName = otherNameCount)
                     if (visibleItems.isEmpty()) {
                         CenteredMessage(stringResource(R.string.no_undated))
                     } else {
@@ -269,6 +271,8 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                 } else {
                     null
                 },
+                canRename = !state.saving && state.scan == null,
+                onRename = { newName -> viewModel.rename(item, newName) },
                 onDismiss = viewModel::closeDetails,
             )
         }
@@ -311,16 +315,16 @@ private fun ScanProgressBar(progress: ScanProgress) {
 }
 
 @Composable
-private fun HintBar(total: Int, undated: Int, foreign: Int) {
+private fun HintBar(total: Int, undated: Int, foreign: Int, otherName: Int) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(
-            text = stringResource(R.string.stats, total, undated, foreign),
+            text = stringResource(R.string.stats, total, undated, foreign, otherName),
             style = MaterialTheme.typography.labelLarge,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LegendSwatch(UndatedRed, stringResource(R.string.legend_undated))
-            Spacer(Modifier.width(12.dp))
             LegendSwatch(ForeignBlue, stringResource(R.string.legend_foreign))
+            LegendSwatch(OtherNameGreen, stringResource(R.string.legend_other_name))
         }
         Text(
             text = stringResource(R.string.hint_drag),

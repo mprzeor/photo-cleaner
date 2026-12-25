@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.SingletonImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,11 +25,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.di.MediaWrites
+import pl.przeor.photocleaner.processing.cacheKeyOf
 import pl.przeor.photocleaner.timeline.io.FileTimes
 import pl.przeor.photocleaner.timeline.io.ReplaceJournal
 import pl.przeor.photocleaner.timeline.io.SafOps
 import pl.przeor.photocleaner.timeline.meta.DateWriter
 import pl.przeor.photocleaner.timeline.meta.FileChangedException
+import pl.przeor.photocleaner.timeline.meta.MetadataReader
 import pl.przeor.photocleaner.timeline.meta.Parsers
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneResolver
@@ -397,6 +401,52 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                             app.getString(R.string.undo_failed, e.message ?: e.javaClass.simpleName)
                         },
                     )
+                },
+            )
+        }
+    }
+
+    /**
+     * Gives [item] the name [newName], made of its capture date (see [MediaItem.cameraName]);
+     * refused when the folder has a file of that name. Not while the folder is being read: that
+     * scan may have listed the file by its old name.
+     */
+    fun rename(item: MediaItem, newName: String) {
+        val current = _state.value
+        val treeUri = current.folderUri ?: return
+        if (current.saving || current.scan != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true, detailsKey = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val renamed = MediaWrites.exclusive {
+                        PendingWrites.finish(app, item.uri) // what is unfinished would not be found under the new name
+                        // The list may be behind the file, and the name is made of the date in it.
+                        val fresh = MetadataReader.readMetadata(app, item.uri, item.name, item.mime, item.isVideo)
+                        DateWriter.refusal(item, fresh)?.let { throw it }
+                        SafOps.rename(app.contentResolver, treeUri, item.uri, item.name, newName)
+                    }
+                    // Neither name may stand in the results of Duplicates for the file that had it before.
+                    val keys = setOfNotNull(cacheKeyOf(item.uri.toString()), cacheKeyOf(renamed.uri.toString()))
+                    (app as PhotoCleanerApp).container.scanEngine.removeFeatures(keys)
+                    scanner.reload(treeUri, item.copy(uri = renamed.uri, documentId = renamed.documentId, name = renamed.name))
+                }
+            }
+            _state.update { it.copy(saving = false) }
+            result.fold(
+                onSuccess = { renamed ->
+                    // An undo would not find this file under its old name, or take it for the one that had the new name before.
+                    if (lastUndo?.item?.key in listOf(item.key, renamed.key)) forgetUndo()
+                    SingletonImageLoader.get(app).memoryCache?.clear() // nor may that one's preview be shown for it
+                    // The list may still have a deleted file of the new name: never two of one key.
+                    _state.update { s -> s.withItems(s.items.filter { it.key != renamed.key }.map { if (it.key == item.key) renamed else it }) }
+                    saveCache(treeUri, _state.value.items)
+                    send(app.getString(R.string.renamed, renamed.name))
+                },
+                onFailure = { e ->
+                    Log.e(TAG, "Renaming ${item.name} failed", e)
+                    send(app.getString(R.string.rename_failed, item.name, e.message ?: e.javaClass.simpleName))
+                    rescan() // the folder may not be as the list shows it
                 },
             )
         }
