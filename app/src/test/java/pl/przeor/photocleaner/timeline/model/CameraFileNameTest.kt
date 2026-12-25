@@ -24,6 +24,14 @@ class CameraFileNameTest {
     }
 
     @Test
+    fun `a photo edited in Lightroom has _lr at the end of its name and keeps it`() {
+        assertTrue(CameraFileName.matches("20260131_142530_lr.jpg"))
+        assertFalse(CameraFileName.matches("20260131_142530_lr2.jpg"))
+        assertFalse(CameraFileName.matches("IMG_0001_lr.jpg"))
+        assertEquals("20260131_142530_lr.jpg", CameraFileName.of(shot, warsaw, "IMG_0001_lr.jpg"))
+    }
+
+    @Test
     fun `the new name is the local time of the shot and the extension the file has`() {
         assertEquals("20260131_142530.jpg", CameraFileName.of(shot, warsaw, "IMG-20260131-WA0001.jpg"))
         assertEquals("20260131_142530.jpg", CameraFileName.of(shot, warsaw, "photo.JPEG"))
