@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
@@ -59,9 +59,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     private val app: Application get() = getApplication()
     private val writer: SafeWriter get() = (app as PhotoCleanerApp).container.safeWriter
 
-    /** Files whose date was changed while a scan was running; the scan may have read them before the change. */
-    private val changedDuringScan = HashMap<String, MediaItem>()
-
     init {
         if (restoreFolder()) rescan()
     }
@@ -74,13 +71,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openFolder(folder: File) {
-        // A change or an undo that is under way belongs to the folder on screen: its result goes
-        // into that list. The menu does not offer the change meanwhile; this is for a picker that
-        // was already open.
-        if (_state.value.saving) {
-            send(app.getString(R.string.folder_change_while_saving))
-            return
-        }
         prefs.edit().putString(KEY_FOLDER, folder.path).apply()
         forgetUndo()
         _state.update {
@@ -90,40 +80,33 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         rescan()
     }
 
-    /** Lists the folder and reads every file in it. */
+    /** Lists the folder and reads every file in it; the screen is covered meanwhile. */
     fun rescan() {
         val folder = _state.value.folder ?: return
-        scanJob?.cancel()
+        val previous = scanJob
         scanJob = viewModelScope.launch {
-            changedDuringScan.clear()
+            // One is under way when Android ended the app behind the folder picker: the folder of
+            // before is being scanned when the picked one arrives.
+            previous?.cancelAndJoin()
             _state.update { it.copy(scan = ScanProgress(FolderScanner.Phase.LISTING, 0, 0), error = null) }
             try {
-                val job = coroutineContext.job
                 val scanned = scanner.scan(folder) { phase, done, total ->
-                    // Called from the scanner's worker threads. A scan that was cancelled (another
-                    // folder was opened) must not put its progress over the scan that replaced it:
-                    // nobody would take it down again, and the refresh actions would stay disabled.
-                    _state.update { if (job.isActive) it.copy(scan = ScanProgress(phase, done, total)) else it }
+                    _state.update { it.copy(scan = ScanProgress(phase, done, total)) }
                 }
-                val items = scanned.items.map { changedDuringScan[it.key] ?: it }
-                changedDuringScan.clear()
-                // The confirmation dialog may be open on a file of the list that was shown while this
-                // scan ran, and that the scan did not find again or found with another date.
-                var dropped: Pair<PendingChange, StalePending>? = null
-                _state.update {
-                    val stale = it.pending.staleIn(items, it.saving)
-                    dropped = it.pending?.let { pending -> stale?.let { why -> pending to why } }
-                    it.withItems(items)
-                        .copy(scan = null, unreadableFolders = scanned.unreadableFolders, pending = if (stale == null) it.pending else null)
-                }
-                dropped?.let { (pending, why) -> send(staleMessage(pending, why)) }
+                _state.update { it.withItems(scanned.items).copy(scan = null, unreadableFolders = scanned.unreadableFolders) }
             } catch (e: CancellationException) {
+                _state.update { it.copy(scan = null, error = app.getString(R.string.scan_cancelled)) }
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Scan failed", e)
                 _state.update { it.copy(scan = null, error = app.getString(R.string.scan_failed, e.message ?: e.javaClass.simpleName)) }
             }
         }
+    }
+
+    /** Stops the scan once the files in hand are read. The list on screen stays. */
+    fun cancelScan() {
+        scanJob?.cancel()
     }
 
     fun toggleUndatedFilter() = _state.update { it.copy(showOnlyUndated = !it.showOnlyUndated) }
@@ -181,23 +164,13 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         requestNameDate(key, info.zone, info.source)
     }
 
-    fun cancelDateChange() {
-        if (!_state.value.saving) _state.update { it.copy(pending = null) }
-    }
+    fun cancelDateChange() = _state.update { it.copy(pending = null) }
 
     /** Writes [finalTime] (the proposed time, possibly with adjusted minutes) in the pending change's zone. */
     fun confirmDateChange(finalTime: Long, zone: ZoneId) {
         val current = _state.value
         val pending = current.pending ?: return
-        val folder = current.folder ?: return
         if (current.saving) return
-        // Asked again here, where the write starts: only a file that is listed now, and as the
-        // dialog shows it, is written to.
-        pending.staleIn(current.items, saving = false)?.let { why ->
-            _state.update { it.copy(pending = null) }
-            send(staleMessage(pending, why))
-            return
-        }
         val wholeSeconds = Math.floorDiv(finalTime, 1000L) * 1000L
         val token = ++undoCounter
         viewModelScope.launch {
@@ -223,7 +196,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         s.withItems(s.items.map { if (it.key == updated.key) updated else it })
                             .copy(pending = null, saving = false, undoName = updated.name)
                     }
-                    keepOverScan(folder, updated)
                     val message = when (outcome.written.fileTime) {
                         FileTimes.Result.UPDATED -> app.getString(R.string.date_changed_with_file_time, updated.name)
                         FileTimes.Result.FAILED -> app.getString(R.string.date_changed_file_time_failed, updated.name)
@@ -243,7 +215,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                         val shown = if (seen != null) s.withItems(s.items.map { if (it.key == seen.key) seen else it }) else s
                         shown.copy(pending = null, saving = false)
                     }
-                    if (seen != null) keepOverScan(folder, seen)
                     val reason = e.message ?: e.javaClass.simpleName
                     send(app.getString(if (seen != null) R.string.date_change_failed_date_shown else R.string.date_change_failed, reason))
                 },
@@ -260,9 +231,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     fun undoLastChange(token: Long? = null) {
         val record = lastUndo ?: return
         if (token != null && token != record.token) return
-        val current = _state.value
-        val folder = current.folder ?: return
-        if (current.saving) return
+        if (_state.value.saving) return
         viewModelScope.launch {
             _state.update { it.copy(saving = true, undoName = null) }
             val result = withContext(Dispatchers.IO) {
@@ -284,7 +253,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                     _state.update { s ->
                         s.withItems(s.items.map { if (it.key == restored.key) restored else it }).copy(saving = false)
                     }
-                    keepOverScan(folder, restored)
                     send(app.getString(undoneMessage(fileTime), restored.name))
                 },
                 onFailure = { e ->
@@ -310,12 +278,10 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Gives [item] the name [newName], made of its capture date (see [MediaItem.cameraName]);
-     * refused when the folder has a file of that name. Not while the folder is being read: that
-     * scan may have listed the file by its old name.
+     * refused when the folder has a file of that name.
      */
     fun rename(item: MediaItem, newName: String) {
-        val current = _state.value
-        if (current.saving || current.scan != null) return
+        if (_state.value.saving) return
         viewModelScope.launch {
             _state.update { it.copy(saving = true, detailsKey = null) }
             val result = withContext(Dispatchers.IO) {
@@ -324,8 +290,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                     val fresh = MetadataReader.readMetadata(item.file, item.mime, item.isVideo)
                     DateWriter.refusal(item, fresh)?.let { throw it }
                     val renamed = PhoneFolder.rename(item.file, newName)
-                    // Neither name may stand in the results of Duplicates for the file that had it before.
-                    (app as PhotoCleanerApp).container.scanEngine.removeFeatures(setOf(item.file.path, renamed.path))
                     scanner.reload(item.copy(file = renamed))
                 }
             }
@@ -348,15 +312,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** A scan that is running may have read this file before the app rewrote it: what it read is then not used. */
-    private fun keepOverScan(folder: File, changed: MediaItem) {
-        if (_state.value.folder == folder && scanJob?.isActive == true) changedDuringScan[changed.key] = changed
-    }
-
-    /** Timeline's screen is gone. The list stays for when it is opened again, the undo does not. */
-    fun onLeft() {
-        if (!_state.value.saving) forgetUndo()
-    }
+    /** Timeline is left. */
+    override fun onCleared() = forgetUndo()
 
     /** Drops the pending undo (and the copy of the original it may hold). */
     private fun forgetUndo() {
@@ -364,14 +321,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         lastUndo = null
         _state.update { if (it.undoName == null) it else it.copy(undoName = null) }
     }
-
-    private fun staleMessage(pending: PendingChange, why: StalePending): String = app.getString(
-        when (why) {
-            StalePending.NOT_LISTED -> R.string.pending_file_not_listed
-            StalePending.CHANGED -> R.string.pending_file_changed
-        },
-        pending.item.name,
-    )
 
     /** Replaces the item list and recomputes the zone every item is displayed in. */
     private fun UiState.withItems(newItems: List<MediaItem>): UiState =

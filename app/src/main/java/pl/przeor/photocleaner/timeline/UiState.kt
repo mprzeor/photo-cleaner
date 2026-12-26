@@ -72,30 +72,3 @@ fun undoneMessage(fileTime: FileTimes.Result): Int = when (fileTime) {
     FileTimes.Result.UPDATED -> R.string.undo_done
     FileTimes.Result.FAILED -> R.string.undo_done_file_time_failed
 }
-
-/** Why a change that was waiting for confirmation cannot go on with the list that is on screen now. */
-enum class StalePending {
-    /** Its file is not in the list: the scan could not confirm it – its subfolder could not be listed, or it is gone. */
-    NOT_LISTED,
-
-    /** Its file is listed, but not as the dialog shows it: with another date or zone, or as one that could not be read. */
-    CHANGED,
-}
-
-/**
- * What stands in the way of the change waiting for confirmation, once the list on screen has
- * become [items]; null when it can go on (or there is none).
- *
- * The dialog is opened on a file as the list showed it then. A scan that ends meanwhile can find
- * that the file is not there, or read from it another date than the dialog shows: confirmed all
- * the same, the change would be written to a file nobody has confirmed, or over a date nobody
- * has seen. What the dialog does not show – the
- * size, the modification time – changes nothing here. A write that is already under way
- * ([saving]) is left to finish.
- */
-fun PendingChange?.staleIn(items: List<MediaItem>, saving: Boolean): StalePending? {
-    if (this == null || saving) return null
-    val listed = items.firstOrNull { it.key == item.key } ?: return StalePending.NOT_LISTED
-    val asShown = listed.takenAt == item.takenAt && listed.zoneOffset == item.zoneOffset && listed.metadataRead == item.metadataRead
-    return if (asShown) null else StalePending.CHANGED
-}

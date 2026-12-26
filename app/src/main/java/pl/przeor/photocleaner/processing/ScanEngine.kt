@@ -27,10 +27,7 @@ sealed interface ScanState {
         val total: Int,
         val done: Int,
         val failed: Int,
-        val currentName: String,
-    ) : ScanState {
-        val percent: Int get() = if (total == 0) 0 else done * 100 / total
-    }
+    ) : ScanState
 
     data class Done(
         val features: List<ImageFeatures>,
@@ -45,7 +42,7 @@ sealed interface ScanState {
 }
 
 /**
- * Application-scoped so a scan keeps running while the user navigates between screens.
+ * The scan of Duplicates, for as long as its screens are open ([scope]).
  *
  * Lists the photos, reads the features of every one of them on several worker coroutines and
  * publishes [ScanState.Done] with the list the results screen groups. Nothing is kept between
@@ -56,10 +53,9 @@ class ScanEngine(private val scope: CoroutineScope) {
     val state: StateFlow<ScanState> = _state.asStateFlow()
 
     private var job: Job? = null
-    val isRunning: Boolean get() = job?.isActive == true
 
     fun start(folder: File, recursive: Boolean) {
-        if (isRunning) return
+        if (job?.isActive == true) return
         job = scope.launch {
             try {
                 runScan(folder, recursive)
@@ -77,17 +73,17 @@ class ScanEngine(private val scope: CoroutineScope) {
     }
 
     fun reset() {
-        if (!isRunning) _state.value = ScanState.Idle
+        _state.value = ScanState.Idle
     }
 
-    /** Takes photos out of the current result: moved to the Trash, or renamed by Timeline. */
-    fun removeFeatures(keys: Set<String>) = _state.update { s ->
-        if (s is ScanState.Done) s.copy(features = s.features.filterNot { it.key in keys }) else s
+    /** Takes a photo that was moved to the Trash out of the current result. */
+    fun remove(key: String) = _state.update { s ->
+        if (s is ScanState.Done) s.copy(features = s.features.filterNot { it.key == key }) else s
     }
 
     private suspend fun runScan(folder: File, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
-        _state.value = ScanState.Running(0, 0, 0, "Listing files…")
+        _state.value = ScanState.Running(0, 0, 0)
 
         val listing = withContext(Dispatchers.IO) { PhoneFolder.list(folder, recursive) { ensureActive() } }
         val photos = listing.files.map { it.file }.filter { MediaTypes.isImage(it.name) }
@@ -96,7 +92,7 @@ class ScanEngine(private val scope: CoroutineScope) {
         val next = AtomicInteger()
         val done = AtomicInteger()
         val failed = AtomicInteger()
-        _state.value = ScanState.Running(photos.size, 0, 0, photos.firstOrNull()?.name.orEmpty())
+        _state.value = ScanState.Running(photos.size, 0, 0)
 
         val extractor = FeatureExtractor()
         coroutineScope {
@@ -114,7 +110,7 @@ class ScanEngine(private val scope: CoroutineScope) {
                             null
                         }
                         if (results[i] == null) failed.incrementAndGet()
-                        _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get(), photo.name)
+                        synchronized(done) { _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get()) }
                     }
                 }
             }

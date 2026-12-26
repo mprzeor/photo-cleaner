@@ -37,7 +37,6 @@ fun MediaDetailsDialog(
     zone: ZoneInfo,
     onOpen: () -> Unit,
     onSetNameDate: (() -> Unit)?,
-    canRename: Boolean,
     onRename: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -96,7 +95,7 @@ fun MediaDetailsDialog(
                 )
                 val newName = item.cameraName(zone.zone)
                 if (newName != null) {
-                    TextButton(onClick = { onRename(newName) }, enabled = canRename) { Text(stringResource(R.string.details_rename, newName)) }
+                    TextButton(onClick = { onRename(newName) }) { Text(stringResource(R.string.details_rename, newName)) }
                 } else if (!item.hasCameraName) {
                     Text(
                         text = stringResource(R.string.details_rename_no_date),

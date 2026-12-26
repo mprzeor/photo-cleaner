@@ -33,10 +33,14 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   system Trash, which keep their place under a hidden name.
 - **One activity, one navigation graph** (`ui/navigation/AppNavGraph.kt`): `start`, `duplicates`,
   `results`, `geo`, `timeline`, `thumbnails`.
-- **Each function keeps its own folder choice and its own state.** Leaving a function does not
-  stop or reset it, and only takes its **Undo** away: a Duplicates scan lives in `AppContainer`, and
-  the view models of Geo, Timeline and Thumbnails are scoped to the activity, so a running scan or a
-  half-done review is still there when you come back.
+- **One thing at a time.** A scan covers the screen with its progress and a **Cancel** button
+  (`ui/common/ProgressDialog.kt`), and while a write or an undo runs, its screen cannot be left. The
+  phone's screen stays on during a scan.
+- **Leaving a function for the start screen ends it.** Its view model goes, and with it the results
+  of the scan, an unfinished Geo review (after a question) and the **Undo**; what was written stays
+  in the files. Only choices are remembered: the folder, for each function its own (Thumbnails asks
+  every time), and in Duplicates also the subfolders switch and the matching rules. So no function
+  ever shows what another one has changed since.
 - **A photo or a video is changed by putting a changed copy in its place** (`files/SafeWriter.kt`).
   Geo and Timeline both write this way:
   1. The original is copied into the app's own storage, for **Undo**.
@@ -57,7 +61,6 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   fails leaves the undo of the one before it. The original comes back the same way, byte for byte
   and with its modification time. When somebody else has written to the file since (its size or
   modification time is another one), the undo is refused and no longer offered.
-- **One thing at a time.** While a write or an undo runs, its screen cannot be left.
 - **What cannot be read is not taken for empty.** When the picked folder cannot be listed, the scan
   fails. When it is a subfolder, the scan goes on without it and says how many were left out, for as
   long as its result is on screen: Geo in the summary, Timeline above the timeline, Duplicates on
@@ -155,7 +158,7 @@ app/src/main/java/pl/przeor/photocleaner/
 ├─ PhotoCleanerApp.kt          Application: AppContainer, app-wide image loader
 ├─ MainActivity.kt
 ├─ di/
-│  └─ AppContainer.kt          hand-rolled DI: SafeWriter, SettingsStore, ScanEngine (app-scoped)
+│  └─ AppContainer.kt          hand-rolled DI: SafeWriter, SettingsStore
 ├─ files/                      the files in the phone's storage, for all functions
 │  ├─ PhoneFolder.kt           the picked folder: its path, its name on screen, what is in it, renaming a file
 │  ├─ MediaTypes.kt            what is a photo and what a video, by the ending of the name
@@ -170,7 +173,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ navigation/AppNavGraph.kt
 │  ├─ home/                    Duplicates: HomeScreen, HomeViewModel
 │  ├─ results/                 Duplicates: ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
-│  ├─ common/                  FolderPicker, Format
+│  ├─ common/                  FolderPicker, ProgressDialog, Format
 │  └─ theme/Theme.kt
 ├─ analysis/                   Duplicates
 │  ├─ ImageHasher.kt           aHash / dHash / pHash / HSV histogram, area-average resampler, DCT
@@ -203,7 +206,7 @@ app/src/main/java/pl/przeor/photocleaner/
 **Duplicates home**
 - Pick a folder of the phone.
 - "Include subfolders" toggle.
-- **Start scan** → progress card with percentage, `done / total`, current file name and unreadable files, Cancel button.
+- **Start scan** → progress with the number of photos done and of unreadable files, and a Cancel button.
 - A picked folder that cannot be listed ends the scan with an error. Subfolders that cannot be listed are left out, and the finished scan says how many: their photos were not compared with anything.
 - When the scan finishes the app jumps to the results screen automatically.
 
@@ -230,7 +233,7 @@ app/src/main/java/pl/przeor/photocleaner/
 
 | Phase | Cost | Depends on filters? | Where |
 |---|---|---|---|
-| **Feature extraction** – decode, aHash, dHash, pHash, colour histogram, EXIF GPS + time | expensive (I/O + decode per photo) | **No** – everything is always computed | `ScanEngine` / `FeatureExtractor`, kept in memory until the next scan |
+| **Feature extraction** – decode, aHash, dHash, pHash, colour histogram, EXIF GPS + time | expensive (I/O + decode per photo) | **No** – everything is always computed | `ScanEngine` / `FeatureExtractor`, kept in memory until the next scan or until Duplicates is left |
 | **Matching** – compare the features pairwise, union‑find into groups | cheap (bit ops in memory) | **Yes** | `DuplicateGrouper`, re‑run on every filter change |
 
 Because extraction never depends on which algorithm you choose, all fingerprints are computed once per scan and the
@@ -280,12 +283,10 @@ Loose preset.
   orientation so this rarely matters; thumbnails (Coil) are shown correctly rotated.
 - **Scale:** pairwise matching is O(n²) with tiny constants – ~10 k photos group in well under a second on
   hashes alone; the colour histogram is the slowest rule. Enabling the time window makes it near‑linear.
-- **Background execution:** the scan runs in an app‑scoped coroutine, so navigating between screens is fine, but
-  the OS may kill the process if the app is backgrounded for a long scan. Wrapping `ScanEngine` in a foreground
-  service (or WorkManager) is the natural next step.
+- **Background execution:** a scan goes on while another app is on screen, but Android may end the app meanwhile.
+  Stay in the app during a long one.
 
 ### Ideas for later
-- Foreground service + notification for very large libraries.
 - BK‑tree / multi‑index hashing to make hash matching sub‑quadratic without the time filter.
 - On‑device embeddings (e.g. a small CLIP/MobileNet via TFLite) as a fifth, semantic similarity rule.
 - Exact‑duplicate short‑cut via file size + SHA‑1 before hashing.

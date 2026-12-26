@@ -22,7 +22,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.processing.ScanState
+import pl.przeor.photocleaner.ui.common.ProgressDialog
 import pl.przeor.photocleaner.ui.common.formatDuration
 import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 import pl.przeor.photocleaner.ui.common.unreadableFoldersNote
@@ -54,7 +54,6 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
     val folder by vm.folder.collectAsStateWithLifecycle()
     val recursive by vm.recursive.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
-    val running = scanState is ScanState.Running
 
     val pickFolder = rememberFolderPicker(vm::onFolderPicked, startAt = folder)
 
@@ -118,12 +117,11 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Switch(checked = recursive, onCheckedChange = vm::setRecursive, enabled = !running)
+                        Switch(checked = recursive, onCheckedChange = vm::setRecursive)
                     }
                     OutlinedButton(
                         onClick = pickFolder,
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !running,
                     ) {
                         Text(if (folder == null) "Choose folder" else "Change folder")
                     }
@@ -133,7 +131,7 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
             // --- Start -------------------------------------------------------------
             Button(
                 onClick = vm::startScan,
-                enabled = folder != null && !running,
+                enabled = folder != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -145,49 +143,17 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
 
             // --- Status ------------------------------------------------------------
             when (val s = scanState) {
-                is ScanState.Running -> ProgressCard(s, onCancel = vm::cancelScan)
+                is ScanState.Running -> ProgressDialog(
+                    title = "Analysing photos…",
+                    done = s.done,
+                    total = s.total,
+                    detail = "${s.failed} unreadable".takeIf { s.failed > 0 },
+                    onCancel = vm::cancelScan,
+                )
                 is ScanState.Done -> DoneCard(s, onShowResults)
                 is ScanState.Error -> ErrorCard(s.message)
                 ScanState.Idle -> HowItWorksCard()
             }
-        }
-    }
-}
-
-@Composable
-private fun ProgressCard(s: ScanState.Running, onCancel: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Analysing photos…", style = MaterialTheme.typography.titleMedium)
-            if (s.total == 0) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(
-                    progress = { s.done / s.total.toFloat() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${s.percent}%", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (s.total == 0) "" else "${s.done} / ${s.total}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            Text(
-                s.currentName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "${s.failed} unreadable",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
         }
     }
 }

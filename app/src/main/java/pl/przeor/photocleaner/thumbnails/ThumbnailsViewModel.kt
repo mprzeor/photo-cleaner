@@ -47,7 +47,6 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Makes a thumbnail of every photo that is directly in the picked [folder]. */
     fun start(folder: File) {
-        if (_state.value.running) return
         val name = folder.name
         val target = ThumbnailNames.targetOf(name)
         if (target == null) {
@@ -76,7 +75,7 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
                             if (!names.add(ThumbnailNames.thumbOf(photo.name).lowercase())) throw IOException(app.getString(R.string.thumbnails_same_name))
                             maker.make(photo, directory)
                         }
-                        // In here, so that the photo in hand is counted after Stop as well.
+                        // In here, so that the photo in hand is counted after Cancel as well.
                         _state.update { s ->
                             made.fold(
                                 onSuccess = { if (it) s.copy(made = s.made + 1) else s.copy(existing = s.existing + 1) },

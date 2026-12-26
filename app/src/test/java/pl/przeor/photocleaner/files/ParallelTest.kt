@@ -15,13 +15,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class ParallelTest {
 
     @Test
-    fun `results keep the order of the items and every item is reported once`() = runBlocking {
+    fun `results keep the order of the items and progress only goes up`() = runBlocking(Dispatchers.IO) {
         val reported = Collections.synchronizedList(ArrayList<Int>())
+        val items = (1..5_000).toList()
 
-        val results = inParallel((1..50).toList(), parallelism = 4, onProgress = { reported += it }) { it * 2 }
+        val results = inParallel(items, parallelism = 4, onProgress = { reported += it }) { it * 2 }
 
-        assertEquals((1..50).map { it * 2 }, results)
-        assertEquals((1..50).toList(), reported.sorted())
+        assertEquals(items.map { it * 2 }, results)
+        assertEquals(items, reported)
     }
 
     @Test
