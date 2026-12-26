@@ -65,8 +65,7 @@ data class UiState(
 
 /**
  * What to say after an undo that put the date back, given what became of the file's modification
- * time ([fileTime]). The undo is a write, so the file is dated "now" unless the time it had
- * before could be put back – and Samsung Gallery dates videos by it.
+ * time ([fileTime]): Samsung Gallery dates videos by it.
  */
 @StringRes
 fun undoneMessage(fileTime: FileTimes.Result): Int = when (fileTime) {

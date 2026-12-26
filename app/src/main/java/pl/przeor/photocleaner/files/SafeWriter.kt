@@ -54,6 +54,7 @@ class SafeWriter(private val originals: File, private val finish: (File, Long) -
     fun write(file: File, modified: Long? = null, change: (copy: File) -> Unit): Written {
         val before = Stamp(file)
         val time = modified ?: before.modified
+        File(file.parentFile, COPY).delete() // one left behind takes up room
         originals.mkdirs()
         val original = File.createTempFile("original", null, originals)
         try {
@@ -64,9 +65,9 @@ class SafeWriter(private val originals: File, private val finish: (File, Long) -
             throw e
         }
         forget() // the write before this one
-        val size = file.length() // now: [finish] takes a while, and another app may write to the file meanwhile
+        val after = Stamp(file) // now: [finish] takes a while, and another app may write to the file meanwhile
         val fileTime = finish(file, time)
-        return Written(file, original, before, Stamp(size, file.lastModified()), fileTime).also { last = it }
+        return Written(file, original, before, after, fileTime).also { last = it }
     }
 
     /** Whether [undo] can still take [written] back. */
@@ -79,6 +80,7 @@ class SafeWriter(private val originals: File, private val finish: (File, Long) -
     fun undo(written: Written): FileTimes.Result {
         if (!canUndo(written)) throw IOException("only the last change can be undone")
         try {
+            if (Stamp(written.file) != written.after) throw FileChangedException(written.file.name) // before a long copy
             replace(written.file, written.original, written.after, written.before.size, written.before.modified) {}
         } catch (e: FileChangedException) {
             forget()

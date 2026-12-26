@@ -187,14 +187,17 @@ class SafeWriterTest {
 
     @Test
     fun `what somebody else writes while the media library reads the file is not undone`() {
-        val file = photo()
-        whileFinishing = { it.appendText("edited in Gallery") }
-        val written = writer.write(file, moved, ::change)
-        val edited = file.readBytes()
+        // The second one leaves the size as it is.
+        for (edit in listOf<(File) -> Unit>({ it.appendText("!") }, { it.setLastModified(moved + 60_000L) })) {
+            val file = photo()
+            whileFinishing = edit
+            val written = writer.write(file, moved, ::change)
+            val edited = file.readBytes()
 
-        assertThrows(FileChangedException::class.java) { writer.undo(written) }
+            assertThrows(FileChangedException::class.java) { writer.undo(written) }
 
-        assertArrayEquals(edited, file.readBytes())
+            assertArrayEquals(edited, file.readBytes())
+        }
     }
 
     @Test
