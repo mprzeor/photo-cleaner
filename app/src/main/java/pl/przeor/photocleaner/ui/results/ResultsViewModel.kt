@@ -2,7 +2,6 @@ package pl.przeor.photocleaner.ui.results
 
 import android.content.IntentSender
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -104,10 +103,6 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
      * a photo that cannot be found for certain is not moved.
      */
     fun requestTrash(photo: ImageFeatures) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            _messages.tryEmit("The system Trash requires Android 11 or newer")
-            return
-        }
         viewModelScope.launch {
             try {
                 val mediaUri = withContext(Dispatchers.IO) { SystemTrash.mediaUriOf(container.contentResolver, photo.key) }

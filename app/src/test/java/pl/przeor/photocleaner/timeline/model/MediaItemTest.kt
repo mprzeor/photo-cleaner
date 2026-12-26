@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import pl.przeor.photocleaner.timeline.scan.toCache
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -34,19 +33,6 @@ class MediaItemTest {
         assertEquals(written, after.timelineTime)
         assertEquals(1234, after.size)
         assertEquals(5678, after.lastModified)
-    }
-
-    @Test
-    fun `a date the app wrote but could not read back is not remembered between scans`() {
-        // A provider that lists no modification time gives the file the same size and time after
-        // an in-place write, so nothing but this would make the next scan read it again.
-        assertTrue(undated.metadataRead)
-
-        val after = undated.withWrittenDate(written, warsaw, zoneInFile = true)
-
-        assertFalse(after.metadataRead)
-        assertEquals(emptyList<Any>(), listOf(after).toCache())
-        assertEquals(1, listOf(undated).toCache().size)
     }
 
     @Test

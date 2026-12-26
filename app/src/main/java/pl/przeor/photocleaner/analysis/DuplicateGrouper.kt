@@ -5,7 +5,7 @@ import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 
 /**
- * Turns a flat list of cached features into duplicate groups for the given settings.
+ * Turns a flat list of features into duplicate groups for the given settings.
  *
  * Pairwise comparison with union-find. Cheap constraints (time, GPS) are checked before
  * hashes, and when the time filter is on the list is sorted so each photo is only compared

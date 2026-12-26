@@ -1,10 +1,8 @@
 package pl.przeor.photocleaner.timeline.ui
 
-import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -97,18 +95,9 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.openFolder(uri)
     }
-    val legacyWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        viewModel.refreshFileTimeAccess()
-    }
     // The "all files access" toggle lives in system settings; re-check it whenever we come back.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshFileTimeAccess() }
-    val requestFileTimeAccess = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            openFirstAvailable(context, FileTimes.accessSettingsIntents(context))
-        } else {
-            legacyWritePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-    }
+    val requestFileTimeAccess = { openFirstAvailable(context, FileTimes.accessSettingsIntents(context)) }
     var menuOpen by remember { mutableStateOf(false) }
 
     val visibleItems = remember(state.items, state.showOnlyUndated) {
@@ -173,16 +162,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                                     onClick = {
                                         menuOpen = false
                                         viewModel.toggleOrder()
-                                    },
-                                )
-                            }
-                            if (state.folderUri != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.menu_full_rescan)) },
-                                    enabled = state.scan == null && !state.saving,
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.rescan(useCache = false)
                                     },
                                 )
                             }

@@ -5,6 +5,4 @@ plugins {
     // separate Kotlin plugin to apply. The Compose compiler plugin's version is the Kotlin version
     // of the whole build: it brings the matching Kotlin Gradle plugin along.
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
-    // Room's code generator.
-    id("com.google.devtools.ksp") version "2.3.16" apply false
 }

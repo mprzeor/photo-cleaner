@@ -141,6 +141,13 @@ class DuplicateGrouperTest {
         val broken = photo("broken", latitude = 10.0, longitude = null)
         assertTrue(DuplicateGrouper.matches(here, broken, geo))
         assertFalse(DuplicateGrouper.matches(here, broken, geo.copy(geoSkipIfMissing = false)))
+        // 0°, 0° is a place, not "unknown".
+        assertFalse(DuplicateGrouper.matches(here, photo("zero", latitude = 0.0, longitude = 0.0), geo))
+    }
+
+    @Test
+    fun `the pixel count does not overflow for huge pictures`() {
+        assertEquals(2_500_000_000L, photo("huge", width = 50_000, height = 50_000).pixels)
     }
 
     // --- grouping -------------------------------------------------------------------------------

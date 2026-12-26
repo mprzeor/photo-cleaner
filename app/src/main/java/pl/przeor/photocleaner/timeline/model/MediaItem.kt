@@ -32,8 +32,7 @@ data class MediaItem(
     val camera: CameraInfo = CameraInfo.EMPTY,
     /**
      * False when the file could not be opened while the folder was read. It is shown like a file
-     * without a date, but nothing is known about it: it is not remembered between runs, so the
-     * next scan reads it again.
+     * without a date, but nothing is known about it.
      */
     val metadataRead: Boolean = true,
 ) {
@@ -84,9 +83,7 @@ data class MediaItem(
      * as it was read: a photo without a field for it has none, and a video that names none goes
      * on borrowing one from the files around it ([borrowsZone]) instead of lending them a zone
      * that is in no file. It stands in when the file cannot be read again right after the write.
-     * It is what the app wrote, not what it read, so it counts as not read ([metadataRead]) and
-     * is not remembered between scans – the next scan reads the file itself, whatever its size
-     * and modification time say.
+     * It is what the app wrote, not what it read, so it counts as not read ([metadataRead]).
      */
     fun withWrittenDate(epochMillis: Long, zone: ZoneId, zoneInFile: Boolean): MediaItem =
         copy(

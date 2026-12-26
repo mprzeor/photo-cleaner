@@ -157,8 +157,7 @@ object DateWriter {
      * the list shows for it – the same date in the same zone, or no date: one that is there and
      * is not the one shown would be replaced without anybody having seen it.
      *
-     * The list can be behind the file. After a start it is what an earlier run remembered, until
-     * the scan has got to the file; another app may have written to the file since it was read;
+     * The list can be behind the file: another app may have written to the file since it was read,
      * and a file the scan could not read is shown like one without a date ([MediaItem.dateUnknown]).
      */
     internal fun refusal(item: MediaItem, fresh: MetadataReader.FileMetadata): IOException? {

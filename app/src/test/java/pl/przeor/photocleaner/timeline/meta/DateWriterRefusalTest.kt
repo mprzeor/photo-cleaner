@@ -62,7 +62,7 @@ class DateWriterRefusalTest {
 
     @Test
     fun `a date that came into the file after the list was made is not written over`() {
-        // The list is what an earlier run remembered, and another app has dated the photo since.
+        // Another app has dated the photo since the scan.
         assertUnseen(
             "IMG_1.jpg has a date that the list does not show yet, so nothing was written to it",
             DateWriter.refusal(undated, file(may1, plus2)),

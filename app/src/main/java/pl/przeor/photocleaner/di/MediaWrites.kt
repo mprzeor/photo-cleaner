@@ -11,8 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Writes are short and never run on the main thread, so one lock for all files is enough. It is
  * re-entrant: a write that completes an earlier save on its way takes it only once.
  *
- * Scans do not write, but they keep what they read – in a list on screen, in a cache for the
- * next scan. A file read while it is being written is half of one thing and half of another, so
+ * Scans do not write, but what they read stays in a list on screen. A file read while it is being written is half of one thing and half of another, so
  * what a scan reads from a file goes through [reading].
  */
 object MediaWrites {

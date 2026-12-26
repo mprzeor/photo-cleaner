@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 /**
  * User-tunable rules for deciding whether two photos are duplicates.
  *
- * All values here are applied at *matching* time against cached features, so the
+ * All values here are applied at *matching* time against the features of the last scan, so the
  * user can change them freely on the results screen without a rescan.
  */
 data class MatchSettings(

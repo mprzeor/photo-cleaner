@@ -53,7 +53,7 @@ class UiStateTest {
 
     @Test
     fun `a change is dropped when the scan did not find its file again`() {
-        // The dialog was opened on the remembered list; the scan then could not list "Trip".
+        // The dialog was opened on the list of the scan before; this one then could not list "Trip".
         assertEquals(StalePending.NOT_LISTED, pending.staleIn(listOf(item("other.jpg")), saving = false))
         assertEquals(StalePending.NOT_LISTED, pending.staleIn(emptyList(), saving = false))
 
@@ -63,7 +63,7 @@ class UiStateTest {
 
     @Test
     fun `a change is dropped when the scan read another date from its file than the dialog shows`() {
-        // Another app changed the file after it was remembered. Confirmed, the change would
+        // Another app changed the file after it was listed. Confirmed, the change would
         // replace a date that the dialog never showed.
         val redated = inTrip.copy(takenAt = may1st + 3_600_000L)
         assertEquals(StalePending.CHANGED, pending.staleIn(listOf(redated), saving = false))

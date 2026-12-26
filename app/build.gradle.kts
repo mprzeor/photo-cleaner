@@ -1,7 +1,9 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
 }
 
 android {
@@ -14,10 +16,11 @@ android {
 
     defaultConfig {
         applicationId = "pl.przeor.photocleaner"
-        minSdk = 26
+        minSdk = 36
         targetSdk = 35
         versionCode = 2
-        versionName = "2.0"
+        // With the time of the build, so that the phone's app info tells which build is installed.
+        versionName = "2.0 (${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))})"
 
         ndk {
             // MediaPipe (Geo) ships its native library for four architectures, 7-15 MB each. Only
@@ -92,10 +95,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-video:3.7.0")
 
-    // Duplicates: cache of image fingerprints.
-    implementation("androidx.room3:room3-runtime:3.0.3")
-    ksp("androidx.room3:room3-compiler:3.0.3")
-
     // Geo: on-device image embeddings (MobileNet V3) for the "looks alike" matching. The embedder
     // runs in MediaPipe's native library on top of LiteRT's native runtime. LiteRT's Java API is
     // left out: nothing in MediaPipe's classes or native code refers to it, and it would bring
@@ -111,6 +110,4 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
-    // A real SQLite for the JVM, so the database code is tested against an actual database.
-    testImplementation("androidx.sqlite:sqlite-bundled-jvm:2.7.1")
 }
