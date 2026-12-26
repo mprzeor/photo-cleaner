@@ -12,7 +12,6 @@ class MediaFileTest {
         folder = "",
         mime = "image/jpeg",
         size = 1234,
-        lastModified = 5678,
         isVideo = false,
         gps = null,
         gpsZero = false,

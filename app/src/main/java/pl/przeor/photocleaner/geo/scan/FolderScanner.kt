@@ -49,7 +49,6 @@ class FolderScanner(private val context: Context) {
                 folder = found.folder,
                 mime = MediaTypes.mimeOf(file.name),
                 size = file.length(),
-                lastModified = file.lastModified(),
                 isVideo = isVideo,
                 gps = meta.gps,
                 gpsZero = meta.gpsZero,

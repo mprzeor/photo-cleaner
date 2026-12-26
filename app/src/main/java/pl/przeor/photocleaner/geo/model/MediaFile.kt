@@ -14,7 +14,6 @@ data class MediaFile(
     val folder: String,
     val mime: String,
     val size: Long,
-    val lastModified: Long,
     override val isVideo: Boolean,
     /** Null when the file has no position or the position is `0, 0`. */
     val gps: GpsData?,

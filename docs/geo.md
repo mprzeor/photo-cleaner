@@ -541,14 +541,13 @@ apart from the map. The app has the `INTERNET` permission for two reasons:
 
 ## Tests
 
-The unit tests of Geo (name matching, the choice of proposals, walking the subfolder tree,
-signatures and visual similarity on synthetic images, parsers, the GPS write to MP4, the GPS
-write to EXIF with the real `exifinterface` library on the JPEG and PNG files in
-`app/src/test/resources/exif/`, the safe write with a simulated failure halfway, a damaged or
-missing copy of the original, a damaged new version, a lost seal, a replaced file, an unreadable
-record and folder of copies, quarantine and undo, a read during a write, scan cancellation, the
-layout of the previews, the review counters, the text of the write preview) run together with
-the rest:
+The unit tests of Geo (name matching, the choice of proposals, signatures and visual similarity
+on synthetic images, parsers, the GPS write to MP4, the GPS write to EXIF with the real
+`exifinterface` library on the JPEG and PNG files in `app/src/test/resources/exif/`, the safe
+write with a simulated failure halfway, a damaged or missing copy of the original, a damaged new
+version, a lost seal, a replaced file, an unreadable record and folder of copies, quarantine and
+undo, a read during a write, scan cancellation, the layout of the previews, the review counters,
+the text of the write preview) run together with the rest:
 
 ```bash
 ./gradlew testDebugUnitTest

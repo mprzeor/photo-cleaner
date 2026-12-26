@@ -219,7 +219,7 @@ app/src/main/java/pl/przeor/photocleaner/
 ├─ processing/ScanEngine.kt    Duplicates: scan orchestration + ScanState (Idle/Running/Done/Error)
 ├─ geo/                        Geo - see docs/geo.md
 │  ├─ GeoFinderViewModel.kt, FixOperations.kt, GeoBackups.kt, ReviewCounts.kt, UiState.kt
-│  ├─ io/  meta/  model/  safety/  scan/  vision/
+│  ├─ meta/  model/  safety/  scan/  vision/
 │  └─ ui/                      GeoFinderApp (root), ReviewScreen, LocationPicker, FullScreenViewer
 ├─ timeline/                   Timeline - see docs/timeline.md
 │  ├─ TimelineViewModel.kt, UiState.kt
