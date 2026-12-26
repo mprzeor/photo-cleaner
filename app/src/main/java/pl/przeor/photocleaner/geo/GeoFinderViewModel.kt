@@ -17,7 +17,6 @@ import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
-import pl.przeor.photocleaner.geo.safety.undoStillPossibleAfter
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.scan.FolderScanner
 import pl.przeor.photocleaner.geo.scan.VisualDiagnostics
@@ -27,7 +26,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val prefs = application.getSharedPreferences("geofinder", Context.MODE_PRIVATE)
     private val scanner = FolderScanner(application)
-    private val operations = FixOperations(application)
+    private val operations = FixOperations((application as PhotoCleanerApp).container.safeWriter)
     private val visualDiagnostics = VisualDiagnostics(application)
 
     // Current review session (declared before the state so initialisation order is safe).
@@ -43,7 +42,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastResult: String? = null
     private var lastManual: GpsData? = null     // the position last set by hand, offered as the map's starting point
     private var undoable: Undoable? = null      // the write reported by lastResult, while it can still be taken back
-    private var notice: String? = null          // what the start-up recovery had to report
     private var scanJob: Job? = null
 
     /** The diagnostics run that is under way, if any, and its number. Its report belongs to the folder it was started for. */
@@ -58,16 +56,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val app: Application get() = getApplication()
 
-    // Writes cut short by an earlier run are rolled back when the app starts, before anything else
-    // touches the files (see StartupRecovery). This waits for that and picks up what it has to report.
-    private val recovery: Job = viewModelScope.launch {
-        val notes = (application as PhotoCleanerApp).container.startupRecovery.geoNotes()
-        if (notes.isNotEmpty()) {
-            notice = notes.joinToString("\n")
-            (_state.value as? UiState.Idle)?.let { _state.value = it.copy(notice = notice) }
-        }
-    }
-
     private fun idle(
         folder: File?,
         error: String? = null,
@@ -76,7 +64,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     ) = UiState.Idle(
         folder = folder,
         error = error,
-        notice = notice,
         diagnosing = diagnosing,
         diagnostics = diagnostics,
     )
@@ -93,6 +80,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.edit().putString(KEY_FOLDER, picked.path).apply()
         scanJob?.cancel()
         diagnosticsJob?.cancel() // its report would be about the folder that was just left
+        forgetUndo()
         folder = picked
         _state.value = idle(folder)
     }
@@ -118,12 +106,10 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         fixedFiles.clear()
         counts.clear()
         lastResult = null
-        undoable = null
-        notice = null
+        forgetUndo()
         _state.value = UiState.Scanning(target, 0, 0)
         scanJob = viewModelScope.launch {
             try {
-                recovery.join()
                 val job = coroutineContext.job
                 val result = scanner.scan(target) { phase, done, total ->
                     // Called from the scanner's worker threads, possibly late and out of order: progress
@@ -164,10 +150,9 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     /**
      * Runs the diagnostics of looks on the folder shown and puts the report on the screen – as long
-     * as that folder is still the one shown and this run is still the current one. A run can be
-     * outstanding for a while (it waits for the recovery at the start of the app, then reads the
-     * folder); picking another folder or starting a scan in the meantime cancels it, and what a
-     * run that was overtaken still has to say is dropped.
+     * as that folder is still the one shown and this run is still the current one: picking another
+     * folder or starting a scan in the meantime cancels it, and what a run that was overtaken
+     * still has to say is dropped.
      */
     fun runDiagnostics() {
         val current = _state.value as? UiState.Idle ?: return
@@ -178,7 +163,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         val number = ++diagnosticsRun
         diagnosticsJob = viewModelScope.launch {
             val report = try {
-                recovery.join()
                 visualDiagnostics.run(target)
             } catch (e: CancellationException) {
                 throw e
@@ -255,9 +239,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                 },
                 onFailure = { e ->
                     val message = "Undo failed: ${e.message ?: e.javaClass.simpleName}"
-                    // A file that was changed since cannot be put back at all, and neither can one whose
-                    // copy is gone, was used up or is damaged, so the offer to undo goes away.
-                    val stillPossible = undoStillPossibleAfter(e)
+                    // A file that was changed since cannot be put back at all, so the offer to undo goes away.
+                    val stillPossible = operations.canUndo(pending.written)
                     if (!stillPossible) undoable = null
                     _state.value = when (before) {
                         is UiState.Review -> before.copy(error = message, canUndo = stillPossible && before.canUndo)
@@ -286,7 +269,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     undoable = Undoable(written, target, position, manual)
                     lastResult = "$what: GPS ${gps.format()}" +
-                        fileTimeNote(written.fileTime, ". The file's modification time could not be kept, so it is now the time of this write")
+                        fileTimeNote(written.fileTime, ". The file's modification time could not be kept")
                     index++
                     showCurrent()
                 },
@@ -297,11 +280,29 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /** Drops the pending undo and the copy of the original kept for it. */
+    private fun forgetUndo() {
+        undoable?.let { operations.forget(it.written) }
+        undoable = null
+    }
+
+    /** Geo's screen is gone. The review stays for when it is opened again, the undo does not. */
+    fun onLeft() {
+        val current = _state.value
+        if ((current as? UiState.Review)?.busy == true || (current as? UiState.Done)?.busy == true) return
+        forgetUndo()
+        _state.value = when (current) {
+            is UiState.Review -> current.copy(canUndo = false)
+            is UiState.Done -> current.copy(canUndo = false)
+            else -> return
+        }
+    }
+
     fun skip() {
         val current = _state.value as? UiState.Review ?: return
         if (current.busy) return
         summary = summary.copy(skipped = summary.skipped + 1)
-        undoable = null // the result line moves on to this skip
+        forgetUndo() // the result line moves on to this skip
         lastResult = "Skipped: ${current.target.name}"
         index++
         _state.value = current.copy(busy = true, error = null)
@@ -317,6 +318,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     fun backToStart() {
         if ((_state.value as? UiState.Done)?.busy == true) return
         scanJob?.cancel()
+        forgetUndo()
         _state.value = idle(folder ?: loadSavedFolder())
     }
 

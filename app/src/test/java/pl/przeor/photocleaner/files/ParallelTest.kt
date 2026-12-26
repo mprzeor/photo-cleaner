@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.geo.scan
+package pl.przeor.photocleaner.files
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

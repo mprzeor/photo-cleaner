@@ -9,11 +9,10 @@ import java.io.File
 
 /**
  * What a result line adds about the file's modification time: [note] when the app set out to
- * give the file back the time it had and could not, nothing otherwise. [result] is what became
- * of the attempt (see [FixOperations.Written.fileTime]); null when there was none.
+ * give the file back the time it had and could not, nothing otherwise.
  */
-internal fun fileTimeNote(result: FileTimes.Result?, note: String): String =
-    if (result == null || result == FileTimes.Result.UPDATED) "" else note
+internal fun fileTimeNote(result: FileTimes.Result, note: String): String =
+    if (result == FileTimes.Result.UPDATED) "" else note
 
 data class Summary(
     val files: Int = 0,          // media files in the folder and its subfolders
@@ -35,8 +34,6 @@ sealed interface UiState {
     data class Idle(
         val folder: File?,
         val error: String? = null,
-        /** What the app had to report on its own, e.g. that an interrupted write was rolled back. */
-        val notice: String? = null,
         val diagnosing: Boolean = false,
         val diagnostics: String? = null,
     ) : UiState

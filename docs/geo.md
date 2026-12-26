@@ -17,7 +17,7 @@ Button names and labels are given here as they appear on screen.
 The way GPS is read and files are matched comes from the LightCleaner project; the difference is
 that Geo assumes no layout of subfolders (such as `_lightroom` / `_raw`): the picked folder with
 all its subfolders is one set of files. It moves nothing and renames nothing – it only changes
-metadata in place.
+metadata.
 
 ## How it works
 
@@ -210,11 +210,6 @@ stay untouched – also when the file has no date and the proposal has one.
     place, so the `stco`/`co64` tables remain correct; the file grows by the size of the old
     `moov` and is no longer "faststart" (which matters only for playback while downloading from
     the network).
-    The old `moov` belongs to the write as a whole, although only the four bytes of its type
-    change. An undo makes it the header the video is played from again, so it is copied before
-    the write, checked before an undo and restored by the undo. If only the type belonged to the
-    write, whatever another program did to the rest of the old header in the meantime would
-    come back after the undo as the video's header.
 
   Fragmented files (`moof`) in this last layout are refused – their `moov` must stand before the
   fragments. Also refused is a file whose last atom has size 0 in its header, meaning "to the
@@ -225,15 +220,13 @@ stay untouched – also when the file has no date and the proposal has one.
 A position pointed by hand (**Set on map**) is written the same way: to a photo as the EXIF
 latitude and longitude tags, to a video as the `©xyz` atom.
 
-Right before the write the app reads the position from the file itself – through the same open
-for reading and writing the write will go through, so nothing is removed from it. If the file
-has a real position the scan did not know about (it got the file with the location zeroed, or
-the read failed), the write is refused with a message that asks to scan the folder again:
-otherwise a real position would be replaced before anyone saw it. In a video all the `©xyz`
-atoms the write removes are checked (`Mp4GpsWriter.positionHeld`), not only the first one: an
-empty or zero atom does not hide a real position in the next one. A position stored another way
-– under the QuickTime key `com.apple.quicktime.location.ISO6709` – is not touched by the write,
-so it is not checked.
+Right before the write the app reads the position from the file once more. If the file has a
+real position the scan did not know about (another app added it since), the write is refused
+with a message that asks to scan the folder again: otherwise a real position would be replaced
+before anyone saw it. In a video all the `©xyz` atoms the write removes are checked
+(`Mp4GpsWriter.positionHeld`), not only the first one: an empty or zero atom does not hide a
+real position in the next one. A position stored another way – under the QuickTime key
+`com.apple.quicktime.location.ISO6709` – is not touched by the write, so it is not checked.
 
 The line below the proposals says what **Match** will write. For a video it shows the position
 as the video will keep it (four decimal places, no altitude), not the position of the source
@@ -242,247 +235,26 @@ is disabled – another proposal or the map remains.
 
 None of the operations moves or renames files.
 
-**File modification time.** The write itself sets the file's system modification time to the
-current moment. Galleries date videos by it (Samsung Gallery), and photos without a date of
-their own, so a file that only received a position would jump to "today" – also one whose date
-Timeline corrected earlier. That is why the app reads the file's modification time right before
-the write (`FileTimes.modifiedOf`) and sets it back after the write – once the file is closed
-(`FixOperations.keepModified`). After an undo the file is byte for byte as before the write and
-gets the same time. There are two exceptions. One is an undo that was cut short earlier and
-completed without this screen (for example by Timeline before a write of its own): since then
-something may have been written to the file that set a time of its own, so the app leaves it
-alone. The other is a video another program wrote to after the position went in: an undo puts
-back only what the write changed (see Undo below), so the file is then not the one that had the
-old time. The app tells by the file's modification time, which is no longer the one the write
-left, and leaves the time as the undo set it. It looks at the time again at every attempt until
-an undo has taken the commit mark away, which it does right before it writes
-(`FixOperations.Written.leftAlone`): an attempt that failed because the card was out decides
-nothing for the next one. After that the undo may have changed the time itself, so the answer it
-started with stands. What another program writes to the video between an undo that failed
-halfway and the next attempt is therefore not seen in the file's time.
-
-When the app had a time to restore and failed, the result line says so. The time is
-not restored by a write that failed and was taken back, nor by the repair of an interrupted
-write on start: the file is then as it was before, but with the time of that operation.
+**File modification time.** The file keeps the modification time it had, after a write and after
+an undo. Galleries date videos by it (Samsung Gallery), and photos without a date of their own,
+so a file that only received a position would otherwise jump to "today" – also one whose date
+Timeline corrected earlier. When the time could not be set, the result line says so.
 
 Programs that notice a change by the size and the modification time (some backup tools) may miss
 a position write, because it can leave both as they were.
 
 ### Write safety and undo
 
-Every write can be reversed and is checked:
+Every write and every undo goes through `files/SafeWriter`, described in the
+[README](../README.md#one-app-four-functions): the position goes into a copy of the file, which
+then takes the file's place in one step. Whatever fails before that step, the file is as it was.
 
-1. **A copy before the write.** Before the file is touched, the app puts away everything needed
-   to restore it: for a photo a whole copy of the original, for a video the original bytes of
-   the parts that will change (the `moov` atom and possibly the end of the file – never the
-   video data). The copies lie in the app's private folder, which does not go into the cloud
-   backup.
-   Beside the copy the app puts away what the write is to leave in the file (the new version of
-   the photo, or the new bytes of the video's changed parts), and a seal: the sizes and SHA-256
-   digests of both. For a video the seal also holds what the video can be recognised by later:
-   the digest of a sample of what the write does not touch (`di/ContentSample`) and the range of
-   sizes the file can have during the write. The entry's record says that the entry has a seal,
-   so an entry that lost it is damaged – not "of the old kind".
-   A photo is compared with the copy of the original once more right before it is written over:
-   making the new version takes a while, and the app's lock does not hold other programs off.
-   When the file changed in that time, nothing is written – neither the new version nor the
-   copy, which would take back someone else's change – and the message asks to try again.
-2. **A check after the write.** The file is read back and compared byte by byte with what was
-   to be written; in a video the written position is read as well.
-3. **Rollback on failure.** When the write or the check fails, the original is restored at
-   once, and the error message says that the file is as it was before.
-4. **Rollback after an interruption.** When the app is killed during a write, or the restore
-   fails too, the copy stays. On the next run the app restores the original by itself – right at
-   start, before any function opens (`di/StartupRecovery`) – and says so on the first Geo
-   screen; it does the same before the next write to that file.
-   Of several unfinished writes of one file the latest is taken back first, because each copy
-   holds the file as its write found it; when that fails, the earlier ones wait for the next
-   start. They also wait when the later write was taken back but its copy cannot be removed: on
-   the next start it will be taken back once more, so the earlier one, restored today, would
-   then be written over.
+The **Undo** button beside the result message takes back the last write, and the app shows that
+file again. It goes away with **Skip**, with a new scan and when Geo is left. When the undo is
+refused because the file was changed since – for example edited in Gallery – the button goes away
+too. When the storage failed, it can be pressed again.
 
-   **When the store of copies itself cannot be read.** A complete copy of an unfinished write is
-   not deleted even when its record (which file it belongs to) cannot be read; the app says so.
-   It tells two cases apart. A record that is damaged for good, or gone, says nothing and holds
-   nobody up: the copy stays and is reported on every start. A record that cannot be read *right now* (a
-   read error) may belong to any file, so until it can be read no write – of a position or of a
-   date – is made, and earlier unfinished writes wait with it (later ones are taken back as
-   usual). The same goes when the whole folder of copies cannot be listed: it is then not taken
-   for empty, the start-up repair touches nothing, and writes are refused with a message.
-
-   **What is checked before a restore.** First, whether what was put away is still the same
-   (the seal). The copy of the original and the new version are judged separately: when one is
-   damaged, the other may be the only whole one. Second, whether the file is still the one the
-   write was made to. A photo is compared with both whole versions: each of its bytes must be a
-   byte of the original or of the new version, and its length must lie between their lengths –
-   that is what a file looks like after a write cut short at any point. Of a video the app has
-   only the changed parts, and two videos can have the same bytes in them (in the extreme case
-   four bytes of the header change). So the video must also have the same sample of the rest of
-   its content and a size within the range put down, and only then are the parts themselves
-   checked.
-
-   **What happens when something does not match.** Nothing that could still repair the file is
-   thrown away:
-   * the file was replaced by another one – it is left untouched, the write is given up;
-   * a photo, one of the two versions damaged – if the file already is, as a whole, the version
-     that survived, there is nothing to do (the original: the write did not begin; the new
-     version: the write was completed and stays). A half-written photo cannot then be told from
-     another file, so nothing is written to it and the write is given up;
-   * a video, the copy of the original parts damaged and the new parts whole – the sample says
-     that it is this video, so the write is **completed** (the video gets the position), because
-     only then is it whole again; the app says so;
-   * a video, the new parts damaged and the copy of the original ones whole – the video is
-     restored from the copy alone;
-   * a video, both damaged, or the seal – nothing is written.
-
-   A photo write that was given up: the copy of the original (or what is left of it – the
-   message says which) is set aside where the user will find it; when the copy of the original
-   is damaged, the new version of the photo is set aside too (`rewritten_<name>`): whole, it
-   may be the only whole copy, and damaged itself, it may still hold what neither the copy nor
-   the half-written file has – the message says which of the two it is. The place is
-   `Pictures/PhotoCleaner recovered` (Gallery and any file manager) –
-   details in `docs/timeline.md`, code in `di/RecoveredFiles`.
-   When they cannot be set aside there, they stay in the app until the next start. A video write
-   that was given up: the saved parts are of no use to the user by themselves, but they may be
-   the only trace of the original header, so they are not deleted – the entry goes into
-   quarantine in the app's private folder (it stays on disk, is no longer an unfinished write
-   and blocks nothing; the 20 newest are kept, and besides them every one that has lost its copy
-   of the original: the new version in it may be the only whole photo). An entry of a photo goes
-   there too when the write was given up but the entry cannot be removed: left as it was, it
-   would be given up again on every start and before every write, each time with another copy for
-   the user. When it cannot even be put in quarantine, the write stays unfinished and the earlier ones wait; the
-   message still says where the copies are.
-
-   **A file deleted after an interrupted write.** A file that cannot be opened is as a rule only
-   out of reach for now – the card is out, the provider does not answer – and its copy waits for
-   the next start. The write is given up only when the provider says outright that the file is
-   not there and the folder the file was opened through answers – the same rule as in Timeline
-   (`timeline/io/Presence`). The copy of a photo's original is then set aside as for a file
-   replaced by another one, because it may be the only whole copy. The saved parts of a video
-   are removed: without the video they can repair nothing any more. Earlier such a write waited
-   forever – the copy stayed in the app's private folder and the same message came back on
-   every start.
-
-   Copies put away by an earlier version of the app have neither a seal nor a new version and
-   are restored as before; they are recognised by a record without a format number. Format 2
-   has a seal, but that version of the app deleted the copy of the original first when it
-   removed an entry; what that means for a missing copy is described below.
-
-   **The commit mark and the sweep.** A write is finished only when its mark lies in the folder
-   of copies. If the mark cannot be put down (the storage is full), the write is taken back at
-   once, and the message says that the file is as it was before – without this the app would
-   report an error, leave the new position in the file and quietly take it back on the next
-   start. Only a regular file is a mark, and the write, the list of unfinished writes and the
-   sweep all read it the same way: anything else under that name means that the mark could not
-   be put down, and the write – when it could not be taken back either – remains unfinished and
-   its copy will not be swept. The sweep of unneeded copies on start decides from a single read
-   of the folder, without reading the records, and removes the copy of a finished write before
-   its mark. When the copy cannot be removed, everything else stays: the mark (without it the
-   finished write would look interrupted) and the seal (without it the entry would look
-   uncheckable). This holds for every removal of an entry, not only the sweep.
-   The copy is not deleted outright: first it goes back, in one step, under the name it had
-   before the entry was armed, then the seal goes, and only then the rest. This way an entry
-   that is being removed never looks like an entry whose copy has gone missing (below) –
-   killing the app at that moment does not make the next start settle once more a write that
-   was already settled. For the same reason the copy under its earlier name goes last, and stays
-   for as long as anything else of the entry cannot be removed. An entry whose copy has gone
-   missing has nothing to put back under the earlier name, so an empty file is put there
-   instead; while that cannot be done, or its seal cannot be removed, it is the
-   unfinished write it was, the removal says that it failed, and the next write to the file is
-   refused – unless the write was given up and the entry is in quarantine.
-
-   **A copy of the original that has gone missing.** An entry that was armed and no longer has
-   the copy of the original is still an unfinished write. It is known by its seal, or, when the
-   seal has gone missing too, by the new version, which is never there without the copy: before
-   the entry is armed, and while it is being removed, the copy is there under its other name.
-   The file may be half-written, and what lies beside the copy may be the only thing that can
-   repair it.
-   Earlier such an entry stopped counting, and the sweep on start deleted the rest – including
-   the whole new version of a photo. Now it is treated like an entry with a damaged copy: a
-   photo that already is the new version as a whole stays; for a half-written photo the new
-   version – or, when that is damaged too, what is left of it – is set aside as
-   `rewritten_<name>`, and the message says that the copy of the original is gone; a video is
-   completed from the new parts, provided the sample confirms that
-   it is this video. Without the seal nothing vouches for the new version: a photo is set aside
-   as what is left of it, and the entry of a video goes into quarantine. Until it is settled nothing is written to the file. A finished (verified)
-   write whose copy has gone missing needs nothing – it only loses the possibility of an undo –
-   and is swept.
-   It is different when the entry comes from a version of the app that deleted the copy first
-   (format 2, `BackupStore.Entry.lossIsCertain`). If that version was closed while it was
-   removing the entry of a write that had been undone, what it left looks just the same.
-   Completing the write would put back into a video a position the user had taken out, and
-   setting the new version of a photo aside would show it in the gallery. So neither is done:
-   the entry goes into quarantine, the file is left untouched, and the message asks to check it.
-   A photo that already is the new version as a whole stays, as above.
-   When the record has gone missing as well, nobody can tell which file the entry is about, so
-   there is nothing to settle – but what is left of it stays and is reported, like a copy whose
-   record cannot be read: the new version in it may be the only whole photo. When not even that
-   is left, only the seal, the entry is swept.
-   When the copy of a write cannot be removed after the write was taken back, the next write to
-   that file is refused – otherwise the next start would take the "unfinished" write back once
-   more, over what is written now.
-5. **Undo.** The last write can be taken back with the **Undo** button beside the result
-   message (on the review screen and on the summary screen) – the file returns byte for byte to
-   the state before the write, and the app shows it again. Undo covers only the last write and
-   disappears after **Skip**, after the next write and after the app is restarted. Before an
-   undo the app checks whether the file still holds what the write left (the size and SHA-256
-   digest of the written parts: the whole photo, or the changed parts of the video). If
-   something changed it since – for example a date set in Timeline – the undo is refused, the
-   file is left untouched, and the button disappears: the old bytes would overwrite that
-   change. The seal of the copy is checked too: with a damaged copy the undo is refused, the
-   write stays finished, and the button disappears – another try would find the same damaged
-   copy (`undoStillPossibleAfter`). The copy kept for Undo takes room in the private folder for
-   the original and for the new version of the photo.
-   In a video a change outside the written parts (that is, outside the `moov` atom, for example
-   in the text of another atom) does not matter as long as the video keeps its size: the undo
-   restores only what the write changed, and that change stays. A video that grew or shrank is
-   refused. The written parts also include the old header left
-   as `free` when the new one went to the end of the file: a change in it means a refusal,
-   because the undo would make it the video's header. The sample the video is recognised by is
-   then taken afresh – from the file the undo starts from – so that an undo cut short halfway
-   can be completed on the next start.
-   An undo that failed halfway leaves the **Undo** button. Pressing it again first settles the
-   unfinished writes of this file – and that unfinished write is this very undo – so the file
-   returns to the state before the write and the app reports a successful undo (earlier it
-   reported the error "the file was changed", although the undo had worked). If the copy of the
-   original turned out to be damaged and the write was completed instead, the message says that
-   the position stayed in the file.
-   What became of an interrupted undo is remembered for that particular write for as long as
-   the app runs (`SafeWriter.undoOutcome`) – whoever completed it. Timeline can do that before
-   a write of its own to the file, while the Geo screen is closed; on return **Undo** reports a
-   successful undo at once, without opening the file (earlier it ended with the error "the copy
-   is gone", and the button stayed for good). When an undo can no longer succeed – the write
-   was completed instead of taken back, the file was replaced by another one or deleted, or the
-   copy is gone – the message says so and the button disappears.
-6. **Pending writes – both ways.** Timeline writes to the same files. If it left something
-   unfinished on a file (a whole-file save or an interrupted in-place write), Geo settles it
-   before its own write and before an undo. Likewise Timeline, before it changes a date or
-   takes a change back, puts the file back after a position write Geo could neither complete
-   nor take back (`timeline/PendingWrites.finish`, `geo/GeoBackups`) – otherwise the copy of
-   the original would wait in Geo and overwrite, on the next start, the change made in
-   Timeline. The file is recognised whichever picked folder it is opened through
-   (`di/DocumentKey`): the same photo opened through `DCIM` and through `DCIM/Camera` has two
-   different addresses, and a file of the Documents folder even has two ids at the storage
-   provider (`home:…` and `primary:Documents/…`). When settling fails, nothing is written.
-7. **One write at a time.** Every write, undo and start-up repair – in Geo and in Timeline –
-   runs under one lock (`di/MediaWrites`), so a write started in one function will not meet a
-   write of the other one on the same file.
-8. **A scan does not keep a file read during a write.** Scans do not write, but what they
-   read stays in the list on screen. The Duplicates scan runs in
-   the background also while Geo or Timeline is on screen, and their scans go on after a switch
-   to another function. A file read at the moment it is being written is half old and half new:
-   it may look unreadable, or like a file without a position or a date. That is why every read
-   of a file in a scan – the metadata and the visual signature in Geo, the metadata in
-   Timeline, the image features in Duplicates – goes through `MediaWrites.reading`. The read
-   first waits for a write in progress, then runs without the lock (scans read several files at
-   once and a write cannot wait for them), and when any write began while it ran, its result –
-   an error included – is thrown away and the read is done again. A read that ran into a write
-   twice is done the third time with writes held off. Every write counts, whatever the file:
-   writes are rare and short, and repeating a read is cheap.
-
-Even with these safeguards it is worth backing the folder up before use on important
-collections: they are verified by unit tests with a simulated failure, not on real devices, and
-they do not protect against a failure of the storage itself.
+It is still worth backing the folder up before use on important collections.
 
 ## Setting the position by hand on a map
 
@@ -543,11 +315,9 @@ apart from the map. The app has the `INTERNET` permission for two reasons:
 
 The unit tests of Geo (name matching, the choice of proposals, signatures and visual similarity
 on synthetic images, parsers, the GPS write to MP4, the GPS write to EXIF with the real
-`exifinterface` library on the JPEG and PNG files in `app/src/test/resources/exif/`, the safe
-write with a simulated failure halfway, a damaged or missing copy of the original, a damaged new
-version, a lost seal, a replaced file, an unreadable record and folder of copies, quarantine and
-undo, a read during a write, scan cancellation, the layout of the previews, the review counters,
-the text of the write preview) run together with the rest:
+`exifinterface` library on the JPEG and PNG files in `app/src/test/resources/exif/`, a write to a
+file on disk and its undo, the layout of the previews, the review counters, the text of the
+write preview) run together with the rest:
 
 ```bash
 ./gradlew testDebugUnitTest

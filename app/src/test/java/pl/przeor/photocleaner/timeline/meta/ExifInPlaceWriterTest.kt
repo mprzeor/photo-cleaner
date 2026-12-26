@@ -15,6 +15,7 @@ import pl.przeor.photocleaner.timeline.meta.ExifSamples.Entry
 import pl.przeor.photocleaner.timeline.meta.ExifSamples.OLD_DATE
 import pl.przeor.photocleaner.timeline.meta.Mp4Samples.ByteArrayTarget
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -162,137 +163,17 @@ class ExifInPlaceWriterTest {
         assertNotNull(Mp4Atoms.parseFile(target, 0, target.size()).firstOrNull { it.type == "meta" })
     }
 
-    // ---- a write that fails half-way ---------------------------------------------------------
-
-    @Test
-    fun aWriteThatFailsAfterTheFirstFieldLeavesNoHalfWrittenDate() {
-        // The new time of day with the old zone would be a date nobody asked for.
-        for ((container, original) in listOf(Container.JPEG to ExifSamples.jpeg(ExifSamples.tiff()), Container.HEIF to ExifSamples.heif(ExifSamples.tiff()))) {
-            val fields = ExifInPlaceWriter.write(ByteArrayTarget(original.copyOf()), container, millis, tokyo, warsaw, requireExact = false).patches.size
-            assertTrue("the sample has several date fields", fields > 1)
-            for (failAt in 1..fields) {
-                val target = FlakyTarget(original.copyOf()).apply { this.failAt = failAt }
-                try {
-                    ExifInPlaceWriter.write(target, container, millis, tokyo, warsaw, requireExact = false)
-                    fail("expected the write to fail")
-                } catch (e: IOException) {
-                    assertEquals("storage went away", e.message)
-                }
-                assertArrayEquals("$container, failing at write $failAt", original, target.data)
-            }
-        }
-    }
-
-    @Test
-    fun theWriteGoesThroughTheApplierItIsGiven() {
-        // In the app that is the journal which settles a write cut short by the app being killed.
-        val target = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff()))
-        val through = ArrayList<List<BytePatch>>()
-
-        val result = ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = false) { file, patches, verify ->
-            through += patches
-            PatchApplier.Direct.run(file, patches, verify)
-        }
-
-        assertTrue(result.written)
-        assertEquals(1, through.size)
-        assertEquals(result.patches.map { it.offset }, through[0].map { it.offset })
-    }
-
     @Test
     fun aWriteThatDoesNotReadBackFails() {
         // Storage that takes the bytes and keeps the old ones.
-        val target = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff()))
+        val target = object : RandomAccessTarget by ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff())) {
+            override fun writeFully(position: Long, src: ByteBuffer) = Unit
+        }
         try {
-            ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = false) { _, _, verify -> verify() }
+            ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = false)
             fail("a write that left nothing in the file passed")
         } catch (e: IOException) {
             assertEquals("The date fields differ from the requested date after writing", e.message)
-        }
-    }
-
-    // ---- undo -----------------------------------------------------------------------------
-
-    @Test
-    fun undoingTheReportedPatchesRestoresTheFileByteForByte() {
-        val files = listOf(
-            Container.JPEG to ExifSamples.jpeg(ExifSamples.tiff()),
-            Container.JPEG to ExifSamples.jpeg(ExifSamples.tiff(littleEndian = false), xmpFirst = true),
-            Container.HEIF to ExifSamples.heif(ExifSamples.tiff()),
-            Container.HEIF to ExifSamples.heif(ExifSamples.tiff(), inIdat = true),
-            Container.HEIF to ExifSamples.heif(ExifSamples.tiff(exif = dateOnly)),
-        )
-        for ((container, original) in files) {
-            val target = ByteArrayTarget(original.copyOf())
-            val result = ExifInPlaceWriter.write(target, container, millis, tokyo, warsaw, requireExact = false)
-            assertTrue(result.written)
-            assertFalse(original.contentEquals(target.data))
-            // The patches describe exactly what the write did: old bytes from the original, new bytes now in the file.
-            for (patch in result.patches) {
-                val at = patch.offset.toInt()
-                assertArrayEquals(patch.old, original.copyOfRange(at, at + patch.old.size))
-                assertArrayEquals(patch.new, target.data.copyOfRange(at, at + patch.new.size))
-            }
-            BytePatch.revert(target, result.patches)
-            assertArrayEquals(original, target.data)
-        }
-    }
-
-    @Test
-    fun aWriteThatLeavesTheFileAloneReportsNothingToUndo() {
-        val notExact = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff(exif = dateOnly)))
-        assertTrue(ExifInPlaceWriter.write(notExact, Container.JPEG, millis, tokyo, warsaw, requireExact = true).patches.isEmpty())
-        val noExif = ByteArrayTarget(ExifSamples.heif(null))
-        val result = ExifInPlaceWriter.write(noExif, Container.HEIF, millis, tokyo, warsaw, requireExact = false)
-        assertFalse(result.written)
-        assertTrue(result.patches.isEmpty())
-    }
-
-    @Test
-    fun writingTheDateTheFileAlreadyHasChangesNothingAndCanBeUndone() {
-        // For example the time in the confirmation dialog was moved and then moved back.
-        val target = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff()))
-        ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = true)
-        val before = target.data.copyOf()
-
-        val again = ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = true)
-
-        assertEquals(Status.WRITTEN, again.status)
-        assertTrue("a field that already holds the date is not written again", again.patches.isEmpty())
-        assertArrayEquals(before, target.data)
-        BytePatch.revert(target, again.patches) // was refused as "changed since", although nobody touched the file
-        assertArrayEquals(before, target.data)
-    }
-
-    @Test
-    fun onlyTheFieldsThatDifferAreWrittenAndUndone() {
-        val target = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff()))
-        val first = ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = true)
-        val before = target.data.copyOf()
-
-        // The same time of day in another zone: the date fields stay, only the zone fields change.
-        val sameClockInWarsaw = millis + 7 * 3_600_000L
-        val second = ExifInPlaceWriter.write(target, Container.JPEG, sameClockInWarsaw, warsaw, warsaw, requireExact = true)
-
-        assertEquals(Status.WRITTEN, second.status)
-        assertTrue(second.patches.isNotEmpty())
-        assertTrue("the date fields were written again", second.patches.size < first.patches.size)
-        assertTrue(second.patches.none { it.changesNothing })
-        BytePatch.revert(target, second.patches)
-        assertArrayEquals(before, target.data)
-    }
-
-    @Test
-    fun undoIsRefusedOnceTheDateWasChangedAgain() {
-        val target = ByteArrayTarget(ExifSamples.jpeg(ExifSamples.tiff()))
-        val first = ExifInPlaceWriter.write(target, Container.JPEG, millis, tokyo, warsaw, requireExact = true)
-        ExifInPlaceWriter.write(target, Container.JPEG, millis + 3_600_000L, tokyo, warsaw, requireExact = true)
-        val afterSecond = target.data.copyOf()
-        try {
-            BytePatch.revert(target, first.patches)
-            throw AssertionError("The stale undo should have been refused")
-        } catch (expected: FileChangedException) {
-            assertArrayEquals(afterSecond, target.data)
         }
     }
 }

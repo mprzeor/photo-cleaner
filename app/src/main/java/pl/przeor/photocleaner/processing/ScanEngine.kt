@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.processing
 import android.os.SystemClock
 import pl.przeor.photocleaner.analysis.FeatureExtractor
 import pl.przeor.photocleaner.analysis.ImageFeatures
-import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
 import kotlinx.coroutines.CancellationException
@@ -52,11 +51,7 @@ sealed interface ScanState {
  * publishes [ScanState.Done] with the list the results screen groups. Nothing is kept between
  * scans: each one reads all photos.
  */
-class ScanEngine(
-    private val scope: CoroutineScope,
-    /** Runs before a scan reads any file; the app waits here for the start-up repairs of Geo and Timeline. */
-    private val beforeScan: suspend () -> Unit = {},
-) {
+class ScanEngine(private val scope: CoroutineScope) {
     private val _state = MutableStateFlow<ScanState>(ScanState.Idle)
     val state: StateFlow<ScanState> = _state.asStateFlow()
 
@@ -93,7 +88,6 @@ class ScanEngine(
     private suspend fun runScan(folder: File, recursive: Boolean) {
         val startedAt = SystemClock.elapsedRealtime()
         _state.value = ScanState.Running(0, 0, 0, "Listing files…")
-        beforeScan()
 
         val listing = withContext(Dispatchers.IO) { PhoneFolder.list(folder, recursive) { ensureActive() } }
         val photos = listing.files.map { it.file }.filter { MediaTypes.isImage(it.name) }
@@ -113,8 +107,7 @@ class ScanEngine(
                         val i = next.getAndIncrement()
                         val photo = photos.getOrNull(i) ?: break
                         results[i] = try {
-                            // The Geo and Timeline parts may be writing to this very file.
-                            MediaWrites.reading { extractor.extract(photo) }
+                            extractor.extract(photo)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (t: Throwable) { // includes OutOfMemoryError on odd files

@@ -4,9 +4,9 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
+import pl.przeor.photocleaner.files.inParallel
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.vision.SemanticEmbedder
@@ -43,7 +43,7 @@ class FolderScanner(private val context: Context) {
         val files = inParallel(media, PARALLELISM, { done -> onProgress(Phase.METADATA, done, media.size) }) { found ->
             val file = found.file
             val isVideo = MediaTypes.isVideo(file.name)
-            val meta = MediaWrites.reading { MetadataReader.read(file, isVideo) }
+            val meta = MetadataReader.read(file, isVideo)
             MediaFile(
                 file = file,
                 folder = found.folder,
@@ -69,7 +69,7 @@ class FolderScanner(private val context: Context) {
             try {
                 val signatures = SignatureLoader(embedder)
                 inParallel(files, PARALLELISM, { done -> onProgress(Phase.VISUAL, done, files.size) }) { file ->
-                    file.copy(visual = MediaWrites.reading { signatures.load(file.file, file.isVideo) })
+                    file.copy(visual = signatures.load(file.file, file.isVideo))
                 }
             } finally {
                 embedder?.close()

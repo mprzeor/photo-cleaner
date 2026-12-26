@@ -1,15 +1,14 @@
 package pl.przeor.photocleaner.ui.navigation
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.di.AppContainer
-import pl.przeor.photocleaner.di.RecoveredFiles
 import pl.przeor.photocleaner.geo.GeoFinderViewModel
 import pl.przeor.photocleaner.geo.ui.GeoFinderApp
 import pl.przeor.photocleaner.thumbnails.ThumbnailsScreen
@@ -36,7 +35,8 @@ object Routes {
 /**
  * [activityScope] holds the view models of Geo, Timeline and Thumbnails. They live as long as the activity,
  * not as long as their screen is open, so a scan or a half-done review is still there after a
- * look at the start screen or at another function. (Duplicates keeps its scan in [AppContainer].)
+ * look at the start screen or at another function; only an undo is gone. (Duplicates keeps its
+ * scan in [AppContainer].)
  */
 @Composable
 fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
@@ -55,14 +55,6 @@ fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
                     }
                     navController.navigate(route) { launchSingleTop = true }
                 },
-                // Counted once the start-up repairs are through: they may still be adding to them.
-                rescuedCopies = {
-                    withContext(Dispatchers.IO) {
-                        container.startupRecovery.await()
-                        RecoveredFiles.waiting(container.appContext).size
-                    }
-                },
-                saveRescuedCopies = { folder -> withContext(Dispatchers.IO) { RecoveredFiles.exportTo(container.appContext, folder) } },
             )
         }
         composable(Routes.DUPLICATES) {
@@ -81,15 +73,26 @@ fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
         }
         composable(Routes.GEO) {
             val vm: GeoFinderViewModel = viewModel(viewModelStoreOwner = activityScope)
+            WhenLeft(vm::onLeft)
             GeoFinderApp(viewModel = vm, onBack = backToStart)
         }
         composable(Routes.TIMELINE) {
             val vm: TimelineViewModel = viewModel(viewModelStoreOwner = activityScope)
+            WhenLeft(vm::onLeft)
             TimelineApp(viewModel = vm, onBack = backToStart)
         }
         composable(Routes.THUMBNAILS) {
             val vm: ThumbnailsViewModel = viewModel(viewModelStoreOwner = activityScope)
             ThumbnailsScreen(viewModel = vm, onBack = backToStart)
         }
+    }
+}
+
+/** Calls [onLeft] once this screen is gone, but not when the activity is only made anew, as for another font size. */
+@Composable
+private fun WhenLeft(onLeft: () -> Unit) {
+    val activity = LocalActivity.current
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true) onLeft() }
     }
 }

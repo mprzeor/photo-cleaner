@@ -7,7 +7,6 @@ import android.graphics.ImageDecoder
 import android.media.MediaScannerConnection
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
-import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.files.FileTimes
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -28,12 +27,9 @@ class ThumbnailMaker(private val context: Context) {
         // Under its real name only once it is complete: a file of that name is never made again.
         val work = File(folder, ".${thumb.name}.tmp")
         try {
-            val modified = MediaWrites.reading {
-                photo.copyTo(original, overwrite = true)
-                photo.lastModified()
-            }
+            photo.copyTo(original, overwrite = true)
             shrink(original, work)
-            if (!FileTimes.setModified(work, modified)) throw IOException("The modification time cannot be set")
+            if (!FileTimes.setModified(work, photo.lastModified())) throw IOException("The modification time cannot be set")
             if (!work.renameTo(thumb)) throw IOException("Cannot save ${thumb.name}")
         } finally {
             original.delete()

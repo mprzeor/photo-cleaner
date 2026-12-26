@@ -26,20 +26,6 @@
     <string name="function_thumbnails_description">Make small copies of the photos in a folder, with their date and location.</string>
     <string name="back_to_start">Back to the start screen</string>
 
-    <!-- Copies the app rescued and could only keep in its own folder. -->
-    <plurals name="rescued_waiting">
-        <item quantity="one">%d rescued copy is kept inside the app</item>
-        <item quantity="other">%d rescued copies are kept inside the app</item>
-    </plurals>
-    <string name="rescued_description">The app kept them when a write was interrupted, and could not put them into the album “PhotoCleaner recovered”. Where they are now no other app can open them, and they are deleted when the app is removed. Save them to a folder of your choice.</string>
-    <string name="rescued_not_saved">These could not be saved to that folder and are still inside the app. Try another folder.</string>
-    <string name="rescued_save">Save to a folder…</string>
-    <string name="rescued_saving">Saving…</string>
-    <plurals name="rescued_saved">
-        <item quantity="one">%d rescued copy was saved to the folder you picked</item>
-        <item quantity="other">%d rescued copies were saved to the folder you picked</item>
-    </plurals>
-
     <!-- Thumbnails -->
     <string name="thumbnails_about">Choose a folder whose name begins with a year, for example “2026.12 Dubai”. Copies of its photos, at most 2048 pixels wide or high, go to Photos/2026/2026.12 Dubai. The originals are not changed. Videos and subfolders are left out.</string>
     <string name="thumbnails_no_year">The name of the folder “%1$s” does not begin with a year, so there is no telling where its thumbnails go.</string>

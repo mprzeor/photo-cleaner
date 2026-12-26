@@ -1,5 +1,6 @@
 package pl.przeor.photocleaner.geo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,8 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val folder = (state as? UiState.Idle)?.folder ?: (state as? UiState.Done)?.folder
     val pickFolder = rememberFolderPicker(viewModel::onFolderPicked, startAt = folder)
+    // A write is finished before another function can be opened.
+    BackHandler(enabled = (state as? UiState.Review)?.busy == true || (state as? UiState.Done)?.busy == true) {}
 
     Scaffold(
         topBar = {

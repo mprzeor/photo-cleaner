@@ -84,10 +84,6 @@ fun StartScreen(
                 TextButton(onClick = onDiagnostics) { Text("Look diagnostics") }
             }
         }
-        state.notice?.let {
-            Spacer(Modifier.height(16.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary, textAlign = TextAlign.Center)
-        }
         state.error?.let {
             Spacer(Modifier.height(16.dp))
             Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)

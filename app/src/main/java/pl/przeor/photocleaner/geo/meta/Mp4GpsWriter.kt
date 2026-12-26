@@ -10,16 +10,14 @@ import java.util.Locale
 /**
  * Writes a GPS position into an MP4/MOV file the way Android cameras do: a `©xyz` atom holding an
  * ISO 6709 string inside `moov/udta`. Only the `moov` atom is rewritten; media data is neither
- * re-encoded nor moved, so every change is small enough to be saved beforehand and undone
- * (see [plan] and [FilePatch]).
+ * re-encoded nor moved.
  *
  * Layouts handled:
  *  * `moov` after `mdat` (Android MediaRecorder default): the tail of the file is rewritten in place.
  *  * `moov` before `mdat` followed by a `free` atom (ffmpeg "faststart"): the size change is absorbed by `free`.
  *  * `moov` before `mdat` otherwise: the new `moov` is placed behind the media data and the old one
  *    is turned into a `free` atom. The chunk offsets stay valid because the media data stays where
- *    it is; the file grows by the size of the old `moov` and is no longer "faststart". The old
- *    `moov` counts as rewritten from end to end, although only its type changes (see [plan]).
+ *    it is; the file grows by the size of the old `moov` and is no longer "faststart".
  *
  * Fragmented files (`moof`) are refused in the last case: their `moov` has to precede the fragments.
  */
@@ -47,13 +45,14 @@ object Mp4GpsWriter {
         return stored
     }
 
-    /** Writes the position straight away; the app goes through [plan] so that the write can be undone. */
+    /** Writes the position into [target] and reads it back. */
     fun writeLocation(target: RandomAccessTarget, latitude: Double, longitude: Double) {
         plan(target, latitude, longitude).applyTo(target)
+        if (readLocation(target) != iso6709(latitude, longitude)) throw IOException("The position does not read back from the video")
     }
 
     /** The change that puts the position into [target], worked out without writing anything. */
-    fun plan(target: RandomAccessTarget, latitude: Double, longitude: Double): FilePatch {
+    private fun plan(target: RandomAccessTarget, latitude: Double, longitude: Double): FilePatch {
         val fileSize = target.size()
         val atoms = Mp4Atoms.parseFile(target, 0L, fileSize)
         if (atoms.none { it.type == "ftyp" || it.type == "moov" || it.type == "mdat" }) {
@@ -98,9 +97,8 @@ object Mp4GpsWriter {
             }
         }
 
-        // moov precedes the media data and has no room to grow. Moving the media to make room would
-        // rewrite most of the file in place, which cannot be taken back once interrupted. The new
-        // moov goes behind the media instead and the old one becomes a `free` atom.
+        // moov precedes the media data and has no room to grow. The new moov goes behind the media
+        // and the old one becomes a `free` atom, so that the media stays where it is.
         if (atoms.any { it.type in FRAGMENT_ATOMS } || Mp4Atoms.children(oldMoov, Mp4Atoms.moovAtom(oldMoov)).any { it.type == "mvex" }) {
             throw IOException("Fragmented MP4 files are not supported")
         }
@@ -116,23 +114,13 @@ object Mp4GpsWriter {
         patchChunkOffsets(newMoov, insertAt, newMoov.size.toLong())
         return FilePatch(
             listOfNotNull(
-                FilePatch.Write(moov.offset, abandoned(oldMoov)),
+                FilePatch.Write(moov.offset + 4, "free".toByteArray(Mp4Atoms.LATIN1)),
                 FilePatch.Write(insertAt, newMoov),
                 tail(target, insertAt, fileSize)?.let { FilePatch.Write(insertAt + newMoov.size, it) },
             ),
             fileSize + newMoov.size,
         )
     }
-
-    /**
-     * [moov] as the `free` atom it is left behind as. Only the four bytes of its type differ, yet
-     * the write is of all of it. An undo makes these bytes the header the video is played by
-     * again, so they have to be what they were: what a write covers is what gets saved before it,
-     * put back by the undo, and held against the file before the undo starts. With the type alone
-     * in the write, whatever was done to the rest in between would come back as the header.
-     */
-    private fun abandoned(moov: ByteArray): ByteArray =
-        moov.copyOf().also { "free".toByteArray(Mp4Atoms.LATIN1).copyInto(it, destinationOffset = 4) }
 
     /** True when the header of [atom] gives its size as 0, which stands for "to the end of the file". */
     private fun runsToTheEnd(target: RandomAccessTarget, atom: Atom): Boolean =

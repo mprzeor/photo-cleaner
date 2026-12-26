@@ -32,7 +32,7 @@ class Mp4GpsWriterTest {
     private fun writeFile(bytes: ByteArray): File = temp.newFile().also { it.writeBytes(bytes) }
 
     private fun run(file: File, lat: Double = 52.2297, lon: Double = 21.0122) =
-        Mp4TestSupport.withTarget(file) { Mp4GpsWriter.writeLocation(it, lat, lon) }
+        withTarget(file, write = true) { Mp4GpsWriter.writeLocation(it, lat, lon) }
 
     private fun locationString(bytes: ByteArray): String? {
         val moov = topLevel(bytes).first { it.type == "moov" }
@@ -148,24 +148,6 @@ class Mp4GpsWriterTest {
     }
 
     @Test
-    fun `the header left behind is written whole, so that an undo saves all of it`() {
-        val (bytes, _) = moovFirst()
-        val oldMoov = topLevel(bytes).first { it.type == "moov" }
-        val header = bytes.copyOfRange(oldMoov.offset.toInt(), oldMoov.end.toInt())
-        val file = writeFile(bytes)
-
-        Mp4TestSupport.withTarget(file) { target ->
-            val patch = Mp4GpsWriter.plan(target, 52.2297, 21.0122)
-
-            val left = patch.writes.single { it.offset == oldMoov.offset }
-            assertArrayEquals(header.copyOf().also { "free".toByteArray(Charsets.ISO_8859_1).copyInto(it, 4) }, left.bytes)
-            val saved = patch.inverse(target).writes.single { it.offset == oldMoov.offset }
-            assertArrayEquals(header, saved.bytes)
-        }
-        assertArrayEquals("planning must not write", bytes, file.readBytes())
-    }
-
-    @Test
     fun `what follows the media stays at the very end of the file`() {
         val trailer = atom("uuid", ByteArray(40) { (it + 1).toByte() })
         val (bytes, chunks) = moovFirst(after = trailer)
@@ -198,39 +180,13 @@ class Mp4GpsWriterTest {
     }
 
     @Test
-    fun `every kind of write can be undone byte for byte`() {
-        val mdatStart = ftyp.size.toLong()
-        val moovLast = ftyp + mdat + atom("moov", atom("mvhd", ByteArray(100)), trak(stco(mdatStart + 8)))
-        val moovLastWithTail = moovLast + atom("free", ByteArray(33))
-        val withFree = ftyp + atom("moov", atom("mvhd", ByteArray(100)), trak(co64(0))) + atom("free", ByteArray(500)) + mdat
-        val sameSize = ftyp + mdat + atom("moov", atom("mvhd", ByteArray(100)), atom("udta", xyz("+10.0000+010.0000/")), trak(stco(mdatStart + 8)))
-        val layouts = listOf(moovLast, moovLastWithTail, withFree, sameSize, moovFirst().first, moovFirst(after = atom("uuid", ByteArray(40))).first)
-
-        for (bytes in layouts) {
-            val file = writeFile(bytes)
-            Mp4TestSupport.withTarget(file) { target ->
-                val patch = Mp4GpsWriter.plan(target, 52.2297, 21.0122)
-                val undo = patch.inverse(target)
-                assertArrayEquals("planning must not write", bytes, file.readBytes())
-
-                patch.applyTo(target)
-                assertTrue(patch.isAppliedTo(target))
-                assertEquals("+52.2297+021.0122/", Mp4GpsWriter.readLocation(target))
-
-                undo.applyTo(target)
-            }
-            assertArrayEquals(bytes, file.readBytes())
-        }
-    }
-
-    @Test
     fun `readLocation tells what is in the file`() {
         val file = writeFile(ftyp + mdat + atom("moov", atom("mvhd", ByteArray(100)), trak(stco(ftyp.size + 8L))))
-        assertEquals(null, Mp4TestSupport.withTarget(file, Mp4GpsWriter::readLocation))
+        assertEquals(null, withTarget(file, block = Mp4GpsWriter::readLocation))
 
         run(file, -33.8688, 151.2093)
 
-        assertEquals("-33.8688+151.2093/", Mp4TestSupport.withTarget(file, Mp4GpsWriter::readLocation))
+        assertEquals("-33.8688+151.2093/", withTarget(file, block = Mp4GpsWriter::readLocation))
     }
 
     @Test
@@ -338,10 +294,10 @@ class Mp4GpsWriterTest {
 
         assertEquals(
             listOf("", "+00.0000+000.0000/", "no position", "+10.0000+010.5000/", "+20.0000+020.0000/"),
-            Mp4TestSupport.withTarget(file, Mp4GpsWriter::readLocations),
+            withTarget(file, block = Mp4GpsWriter::readLocations),
         )
-        assertEquals("", Mp4TestSupport.withTarget(file, Mp4GpsWriter::readLocation))
-        assertEquals(GpsData(10.0, 10.5), Mp4TestSupport.withTarget(file, Mp4GpsWriter::positionHeld))
+        assertEquals("", withTarget(file, block = Mp4GpsWriter::readLocation))
+        assertEquals(GpsData(10.0, 10.5), withTarget(file, block = Mp4GpsWriter::positionHeld))
     }
 
     @Test
@@ -349,9 +305,9 @@ class Mp4GpsWriterTest {
         val empty = withPositions("", "+00.0000+000.0000/", "no position")
         val none = writeFile(ftyp + mdat + atom("moov", atom("mvhd", ByteArray(100)), trak(stco(ftyp.size + 8L))))
 
-        assertNull(Mp4TestSupport.withTarget(empty, Mp4GpsWriter::positionHeld))
-        assertNull(Mp4TestSupport.withTarget(none, Mp4GpsWriter::positionHeld))
-        assertEquals(emptyList<String>(), Mp4TestSupport.withTarget(none, Mp4GpsWriter::readLocations))
+        assertNull(withTarget(empty, block = Mp4GpsWriter::positionHeld))
+        assertNull(withTarget(none, block = Mp4GpsWriter::positionHeld))
+        assertEquals(emptyList<String>(), withTarget(none, block = Mp4GpsWriter::readLocations))
     }
 
     @Test
@@ -360,7 +316,7 @@ class Mp4GpsWriterTest {
 
         run(file, -33.8688, 151.2093)
 
-        assertEquals(listOf("-33.8688+151.2093/"), Mp4TestSupport.withTarget(file, Mp4GpsWriter::readLocations))
+        assertEquals(listOf("-33.8688+151.2093/"), withTarget(file, block = Mp4GpsWriter::readLocations))
     }
 
     @Test

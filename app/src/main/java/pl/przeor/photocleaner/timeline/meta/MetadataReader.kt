@@ -54,8 +54,6 @@ object MetadataReader {
         FileMetadata.UNREAD
     }
 
-    private fun open(file: File): ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-
     private fun readImage(file: File): FileMetadata {
         val exif = ExifInterface(file)
         return FileMetadata(
@@ -87,7 +85,7 @@ object MetadataReader {
             // A file that does not open is a failed read, and the caller hears of it; so is one
             // that the storage stops handing over half-way. Headers this parser cannot make sense
             // of are not: the retriever below gets its turn.
-            open(file).asReadOnlyTarget().use { opened ->
+            fileTarget(file).use { opened ->
                 val target = ReadWatch(opened)
                 try {
                     val loaded = Mp4Atoms.load(target)
@@ -126,7 +124,7 @@ object MetadataReader {
     private fun readWithRetriever(file: File): Retrieved {
         val retriever = MediaMetadataRetriever()
         try {
-            return open(file).use { pfd ->
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
                 } catch (e: RuntimeException) {

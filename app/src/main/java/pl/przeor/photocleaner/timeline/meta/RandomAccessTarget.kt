@@ -4,51 +4,34 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 
-/** Positional read/write access to a file; lets the MP4 writer work on a ParcelFileDescriptor, a temp file or an in-memory buffer in tests. */
+/** Positional read/write access to a file, or to an in-memory buffer in tests. */
 interface RandomAccessTarget : AutoCloseable {
     fun size(): Long
     fun readFully(position: Long, dst: ByteBuffer)
     fun writeFully(position: Long, src: ByteBuffer)
-    fun flush()
 }
 
-class ChannelTarget(
-    private val readChannel: FileChannel,
-    private val writeChannel: FileChannel?,
-    private val closeables: List<AutoCloseable> = emptyList(),
-) : RandomAccessTarget {
-    override fun size(): Long = readChannel.size()
+private class FileTarget(private val file: RandomAccessFile) : RandomAccessTarget {
+    private val channel = file.channel
+
+    override fun size(): Long = channel.size()
 
     override fun readFully(position: Long, dst: ByteBuffer) {
         var pos = position
         while (dst.hasRemaining()) {
-            val n = readChannel.read(dst, pos)
+            val n = channel.read(dst, pos)
             if (n < 0) throw IOException("Unexpected end of file at offset $pos")
             pos += n
         }
     }
 
     override fun writeFully(position: Long, src: ByteBuffer) {
-        val channel = writeChannel ?: throw IOException("The file is open read-only")
         var pos = position
         while (src.hasRemaining()) pos += channel.write(src, pos)
     }
 
-    override fun flush() {
-        writeChannel?.force(true)
-    }
-
-    override fun close() {
-        for (closeable in closeables) {
-            try {
-                closeable.close()
-            } catch (_: Exception) {
-                // Nothing left to do with a descriptor that fails to close.
-            }
-        }
-    }
+    override fun close() = file.close()
 }
 
 /**
@@ -81,8 +64,5 @@ class ReadWatch(private val inner: RandomAccessTarget) : RandomAccessTarget by i
     }
 }
 
-/** Read/write access to a local file (used for the temp-copy fallback). */
-fun fileTarget(file: File): RandomAccessTarget {
-    val raf = RandomAccessFile(file, "rw")
-    return ChannelTarget(raf.channel, raf.channel, listOf(raf))
-}
+/** Opens [file] to be read, or with [write] to be changed as well. */
+fun fileTarget(file: File, write: Boolean = false): RandomAccessTarget = FileTarget(RandomAccessFile(file, if (write) "rw" else "r"))
