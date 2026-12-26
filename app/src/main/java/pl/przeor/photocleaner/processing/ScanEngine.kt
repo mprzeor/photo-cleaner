@@ -110,7 +110,7 @@ class ScanEngine(private val scope: CoroutineScope) {
                             null
                         }
                         if (results[i] == null) failed.incrementAndGet()
-                        _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get())
+                        synchronized(done) { _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get()) }
                     }
                 }
             }

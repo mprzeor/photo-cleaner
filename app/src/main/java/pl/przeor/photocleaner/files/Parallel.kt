@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Runs [block] for every item, at most [parallelism] at a time, and returns the results in the
  * order of [items]. [onProgress] gets the number of items finished so far; it is called from the
- * worker threads, not necessarily in ascending order.
+ * worker threads, one after another, so the number only grows.
  *
  * [block] usually does blocking I/O and cannot be interrupted, so after a cancellation the items
  * already being worked on still run to their end, and the caller waits for them.
@@ -30,7 +30,7 @@ suspend fun <T, R> inParallel(
                 ensureActive()
                 val result = block(item)
                 ensureActive()
-                onProgress(done.incrementAndGet())
+                synchronized(done) { onProgress(done.incrementAndGet()) }
                 result
             }
         }
