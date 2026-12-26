@@ -15,7 +15,10 @@ This holds for writing code and for reviewing it:
   remembered results.
 - **One thing at a time.** The user finishes the work in one function before opening another, so
   changes never run at the same time and never wait for one another. Blocking operations are
-  fine. Do not add queues, locks or handling for two functions that work at once.
+  fine. Do not add queues, locks or handling for two functions that work at once. A scan or a
+  write blocks the screen until it ends (mostly with `ui/common/ProgressDialog`), and leaving a
+  function for the start screen ends it: its view model goes, with what it found. Keep nothing of
+  it for later.
 - **The functions do not depend on each other.** A change in Timeline needs nothing from Geo or
   Duplicates, and the other way round. Shared code is for reading and writing files.
 - **Keep a change as small as the request.** Prefer the variant that rules a case out over code
@@ -28,9 +31,5 @@ This holds for writing code and for reviewing it:
 - **Every change to a photo or a video goes through `files/SafeWriter`**: a changed copy takes the
   place of the file in one step. Never write into the user's file itself, and do not add
   journals or repairs at the start of the app.
-- The app is being simplified step by step to match these rules. Code that still goes against
-  them (a function that goes on working in the background once its screen is left, Timeline
-  correcting the results of Duplicates after a rename) is going to be removed: do not extend it,
-  and do not report in a review that it is still there.
 
 Code, comments, texts on screen, documentation and commit messages are in English.

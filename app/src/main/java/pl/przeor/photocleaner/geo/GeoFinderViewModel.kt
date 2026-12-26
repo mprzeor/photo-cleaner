@@ -7,11 +7,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
@@ -44,29 +42,13 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     private var undoable: Undoable? = null      // the write reported by lastResult, while it can still be taken back
     private var scanJob: Job? = null
 
-    /** The diagnostics run that is under way, if any, and its number. Its report belongs to the folder it was started for. */
-    private var diagnosticsJob: Job? = null
-    private var diagnosticsRun = 0
-
     /** A finished write together with what the session looked like before it. */
     private class Undoable(val written: FixOperations.Written, val before: MediaFile, val index: Int, val manual: Boolean)
 
-    private val _state = MutableStateFlow<UiState>(idle(loadSavedFolder()))
+    private val _state = MutableStateFlow<UiState>(UiState.Idle(loadSavedFolder()))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val app: Application get() = getApplication()
-
-    private fun idle(
-        folder: File?,
-        error: String? = null,
-        diagnosing: Boolean = false,
-        diagnostics: String? = null,
-    ) = UiState.Idle(
-        folder = folder,
-        error = error,
-        diagnosing = diagnosing,
-        diagnostics = diagnostics,
-    )
 
     private fun done(folder: File) =
         UiState.Done(
@@ -78,11 +60,9 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onFolderPicked(picked: File) {
         prefs.edit().putString(KEY_FOLDER, picked.path).apply()
-        scanJob?.cancel()
-        diagnosticsJob?.cancel() // its report would be about the folder that was just left
         forgetUndo()
         folder = picked
-        _state.value = idle(folder)
+        _state.value = UiState.Idle(folder)
     }
 
     fun startScan() {
@@ -92,8 +72,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             is UiState.Review -> if (s.busy) return else s.folder
             is UiState.Scanning -> return
         }) ?: return
-        scanJob?.cancel()
-        diagnosticsJob?.cancel()
         folder = target
         // The files of the previous scan go now, with their descriptors and embeddings, not when
         // the new ones are ready: two libraries at once are too much for a big folder.
@@ -110,17 +88,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         _state.value = UiState.Scanning(target, 0, 0)
         scanJob = viewModelScope.launch {
             try {
-                val job = coroutineContext.job
-                val result = scanner.scan(target) { phase, done, total ->
-                    // Called from the scanner's worker threads, possibly late and out of order: progress
-                    // only ever moves a scan that is still running forward. It must not bring the
-                    // scanning screen back after Cancel, nor show the numbers of an earlier scan.
-                    _state.update { current ->
-                        val ahead = current is UiState.Scanning &&
-                            (phase.ordinal > current.phase.ordinal || (phase == current.phase && done >= current.done))
-                        if (job.isActive && ahead) UiState.Scanning(target, done, total, phase) else current
-                    }
-                }
+                val result = scanner.scan(target) { phase, done, total -> _state.value = UiState.Scanning(target, done, total, phase) }
                 pool.clear(); pool.addAll(result.files)
                 queue.clear(); queue.addAll(result.files.filter { it.needs.isNotEmpty() })
                 index = 0
@@ -136,32 +104,26 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 showCurrent()
             } catch (e: CancellationException) {
+                _state.value = UiState.Idle(target)
                 throw e
             } catch (e: Exception) {
-                _state.value = idle(target, error = "Scan failed: ${e.message ?: e.javaClass.simpleName}")
+                _state.value = UiState.Idle(target, error = "Scan failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
 
+    /** Stops the scan once the files in hand are read. */
     fun cancelScan() {
         scanJob?.cancel()
-        _state.value = idle(folder ?: loadSavedFolder())
     }
 
-    /**
-     * Runs the diagnostics of looks on the folder shown and puts the report on the screen – as long
-     * as that folder is still the one shown and this run is still the current one: picking another
-     * folder or starting a scan in the meantime cancels it, and what a run that was overtaken
-     * still has to say is dropped.
-     */
+    /** Runs the diagnostics of looks on a few files of the folder shown and puts the report on the screen. */
     fun runDiagnostics() {
         val current = _state.value as? UiState.Idle ?: return
         val target = current.folder ?: return
         if (current.diagnosing) return
-        _state.value = current.copy(diagnosing = true, diagnostics = null, error = null)
-        diagnosticsJob?.cancel()
-        val number = ++diagnosticsRun
-        diagnosticsJob = viewModelScope.launch {
+        _state.value = UiState.Idle(target, diagnosing = true)
+        viewModelScope.launch {
             val report = try {
                 visualDiagnostics.run(target)
             } catch (e: CancellationException) {
@@ -169,10 +131,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: Exception) {
                 "Look diagnostics failed: ${e.javaClass.simpleName}: ${e.message}"
             }
-            _state.update { shown ->
-                val current = shown is UiState.Idle && shown.diagnosing && shown.folder == target && diagnosticsRun == number
-                if (current) shown.copy(diagnosing = false, diagnostics = report) else shown
-            }
+            _state.value = UiState.Idle(target, diagnostics = report)
         }
     }
 
@@ -286,17 +245,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         undoable = null
     }
 
-    /** Geo's screen is gone. The review stays for when it is opened again, the undo does not. */
-    fun onLeft() {
-        val current = _state.value
-        if ((current as? UiState.Review)?.busy == true || (current as? UiState.Done)?.busy == true) return
-        forgetUndo()
-        _state.value = when (current) {
-            is UiState.Review -> current.copy(canUndo = false)
-            is UiState.Done -> current.copy(canUndo = false)
-            else -> return
-        }
-    }
+    /** Geo is left. */
+    override fun onCleared() = forgetUndo()
 
     fun skip() {
         val current = _state.value as? UiState.Review ?: return
@@ -317,9 +267,8 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun backToStart() {
         if ((_state.value as? UiState.Done)?.busy == true) return
-        scanJob?.cancel()
         forgetUndo()
-        _state.value = idle(folder ?: loadSavedFolder())
+        _state.value = UiState.Idle(folder)
     }
 
     /**

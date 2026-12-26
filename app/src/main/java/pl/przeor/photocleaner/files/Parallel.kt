@@ -14,8 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * worker threads, not necessarily in ascending order.
  *
  * [block] usually does blocking I/O and cannot be interrupted, so after a cancellation the items
- * already being worked on still run to their end – but they no longer report progress: whoever
- * cancelled has moved on and must not be told that the work is still going.
+ * already being worked on still run to their end, and the caller waits for them.
  */
 suspend fun <T, R> inParallel(
     items: List<T>,

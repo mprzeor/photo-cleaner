@@ -1,19 +1,14 @@
 package pl.przeor.photocleaner.ui.navigation
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import pl.przeor.photocleaner.di.AppContainer
-import pl.przeor.photocleaner.geo.GeoFinderViewModel
 import pl.przeor.photocleaner.geo.ui.GeoFinderApp
 import pl.przeor.photocleaner.thumbnails.ThumbnailsScreen
-import pl.przeor.photocleaner.thumbnails.ThumbnailsViewModel
-import pl.przeor.photocleaner.timeline.TimelineViewModel
 import pl.przeor.photocleaner.timeline.ui.TimelineApp
 import pl.przeor.photocleaner.ui.home.HomeScreen
 import pl.przeor.photocleaner.ui.home.HomeViewModel
@@ -33,13 +28,12 @@ object Routes {
 }
 
 /**
- * [activityScope] holds the view models of Geo, Timeline and Thumbnails. They live as long as the activity,
- * not as long as their screen is open, so a scan or a half-done review is still there after a
- * look at the start screen or at another function; only an undo is gone. (Duplicates keeps its
- * scan in [AppContainer].)
+ * The view models live as long as their screens are on the back stack. Leaving a function for the
+ * start screen ends it: what it found is gone, so no function ever shows what another one has
+ * changed since.
  */
 @Composable
-fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
+fun AppNavGraph(container: AppContainer) {
     val navController = rememberNavController()
     val backToStart: () -> Unit = { navController.popBackStack(Routes.START, inclusive = false) }
 
@@ -57,42 +51,32 @@ fun AppNavGraph(container: AppContainer, activityScope: ViewModelStoreOwner) {
                 },
             )
         }
-        composable(Routes.DUPLICATES) {
+        composable(Routes.DUPLICATES) { entry ->
             val vm: HomeViewModel = viewModel { HomeViewModel(container) }
             HomeScreen(
                 vm = vm,
                 onShowResults = {
-                    navController.navigate(Routes.RESULTS) { launchSingleTop = true }
+                    // Not from a screen that has been left and is still fading out: its scan is gone.
+                    if (navController.currentBackStackEntry?.id == entry.id) navController.navigate(Routes.RESULTS) { launchSingleTop = true }
                 },
                 onBack = backToStart,
             )
         }
-        composable(Routes.RESULTS) {
-            val vm: ResultsViewModel = viewModel { ResultsViewModel(container) }
+        composable(Routes.RESULTS) { entry ->
+            // The scan belongs to the screen below this one.
+            val below = remember(entry) { navController.getBackStackEntry(Routes.DUPLICATES) }
+            val home: HomeViewModel = viewModel(below) { HomeViewModel(container) }
+            val vm: ResultsViewModel = viewModel { ResultsViewModel(container, home.engine) }
             ResultsScreen(vm = vm, onBack = { navController.popBackStack() })
         }
         composable(Routes.GEO) {
-            val vm: GeoFinderViewModel = viewModel(viewModelStoreOwner = activityScope)
-            WhenLeft(vm::onLeft)
-            GeoFinderApp(viewModel = vm, onBack = backToStart)
+            GeoFinderApp(viewModel = viewModel(), onBack = backToStart)
         }
         composable(Routes.TIMELINE) {
-            val vm: TimelineViewModel = viewModel(viewModelStoreOwner = activityScope)
-            WhenLeft(vm::onLeft)
-            TimelineApp(viewModel = vm, onBack = backToStart)
+            TimelineApp(viewModel = viewModel(), onBack = backToStart)
         }
         composable(Routes.THUMBNAILS) {
-            val vm: ThumbnailsViewModel = viewModel(viewModelStoreOwner = activityScope)
-            ThumbnailsScreen(viewModel = vm, onBack = backToStart)
+            ThumbnailsScreen(viewModel = viewModel(), onBack = backToStart)
         }
-    }
-}
-
-/** Calls [onLeft] once this screen is gone, but not when the activity is only made anew, as for another font size. */
-@Composable
-private fun WhenLeft(onLeft: () -> Unit) {
-    val activity = LocalActivity.current
-    DisposableEffect(Unit) {
-        onDispose { if (activity?.isChangingConfigurations != true) onLeft() }
     }
 }

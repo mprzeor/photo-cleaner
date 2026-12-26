@@ -85,6 +85,8 @@ metadata.
    * **Set on map** – opens a map to point the position by hand (described below) and writes it
      to the file.
    * **Skip** – the next file, no change.
+   * **Finish** – ends the review and shows the summary. The system's Back gesture asks first and
+     then leaves Geo, which ends the review too.
    * **Undo** – appears beside the result message after every write and takes it back: the file
      returns to the state before the write and is shown again (described in the section
      "Writing metadata").
@@ -128,8 +130,7 @@ cannot do.
   long that took, how long the preview of each file took,
   and for each pair the raw cosine of the embeddings, the model's score after rescaling, the
   classic score and the combined one. The text can be selected and copied – it is the data for
-  tuning the thresholds. The report belongs to the folder it was made for: picking another folder
-  or starting a scan cuts it short, and one that would arrive late is not shown.
+  tuning the thresholds. The screen is covered until the report is ready.
 
 ### Engine 2 – classic image descriptors
 

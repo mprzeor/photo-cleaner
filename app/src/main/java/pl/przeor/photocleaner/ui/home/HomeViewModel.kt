@@ -1,7 +1,9 @@
 package pl.przeor.photocleaner.ui.home
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import pl.przeor.photocleaner.di.AppContainer
+import pl.przeor.photocleaner.processing.ScanEngine
 import pl.przeor.photocleaner.processing.ScanState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +12,7 @@ import java.io.File
 
 class HomeViewModel(container: AppContainer) : ViewModel() {
     private val store = container.settingsStore
-    private val engine = container.scanEngine
+    val engine = ScanEngine(viewModelScope)
 
     private val _folder = MutableStateFlow(store.folder)
     val folder: StateFlow<File?> = _folder.asStateFlow()

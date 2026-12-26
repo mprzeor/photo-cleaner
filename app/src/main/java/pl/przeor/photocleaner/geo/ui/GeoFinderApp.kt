@@ -7,16 +7,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,8 +36,24 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val folder = (state as? UiState.Idle)?.folder ?: (state as? UiState.Done)?.folder
     val pickFolder = rememberFolderPicker(viewModel::onFolderPicked, startAt = folder)
-    // A write is finished before another function can be opened.
-    BackHandler(enabled = (state as? UiState.Review)?.busy == true || (state as? UiState.Done)?.busy == true) {}
+    val review = state as? UiState.Review
+    val busy = review?.busy == true || (state as? UiState.Done)?.busy == true
+    var leaving by remember { mutableStateOf(false) }
+    // A write is finished before Geo can be left, and a review does not end with one swipe.
+    BackHandler(enabled = busy || review != null) { if (!busy) leaving = true }
+    if (leaving) {
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            text = { Text("Leave Geo? This review ends here. The positions written so far stay in the files.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    leaving = false
+                    onBack()
+                }) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Stay") } },
+        )
+    }
 
     Scaffold(
         topBar = {

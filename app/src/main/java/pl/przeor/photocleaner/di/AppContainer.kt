@@ -4,10 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import pl.przeor.photocleaner.data.prefs.SettingsStore
 import pl.przeor.photocleaner.files.SafeWriter
-import pl.przeor.photocleaner.processing.ScanEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 
 /** Hand-rolled dependency container; small enough that a DI framework isn't worth it. */
 class AppContainer(context: Context) {
@@ -19,5 +15,4 @@ class AppContainer(context: Context) {
 
     // Duplicates
     val settingsStore = SettingsStore(appContext)
-    val scanEngine = ScanEngine(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -55,7 +54,6 @@ fun ConfirmDateChangeDialog(
     pending: PendingChange,
     /** The zones of the files on the timeline: a video without a zone of its own borrows one of them at its new date. */
     zones: ZoneResolver,
-    saving: Boolean,
     /** The instant to write and the zone it is shown in; the zone can differ from the one proposed for a file that borrows it. */
     onConfirm: (finalTime: Long, zone: ZoneId) -> Unit,
     onDismiss: () -> Unit,
@@ -77,7 +75,7 @@ fun ConfirmDateChangeDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = onDismiss,
         title = { Text(stringResource(if (pending.fromFileName) R.string.dialog_title_name_date else R.string.dialog_title)) },
         text = {
             Column(
@@ -151,14 +149,12 @@ fun ConfirmDateChangeDialog(
                         label = stringResource(R.string.dialog_hours),
                         value = hour,
                         max = 23,
-                        enabled = !saving,
                         onValueChange = { hour = it },
                     )
                     TimeSlider(
                         label = stringResource(R.string.dialog_minutes),
                         value = minute,
                         max = 59,
-                        enabled = !saving,
                         onValueChange = { minute = it },
                     )
                     if (!shownAsSet) {
@@ -203,17 +199,13 @@ fun ConfirmDateChangeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(adjustedTime, shown.zone) }, enabled = supported && !saving) {
-                if (saving) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text(stringResource(R.string.dialog_confirm))
-                }
+            TextButton(onClick = { onConfirm(adjustedTime, shown.zone) }, enabled = supported) {
+                Text(stringResource(R.string.dialog_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) {
-                Text(stringResource(R.string.dialog_cancel))
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -221,7 +213,7 @@ fun ConfirmDateChangeDialog(
 
 /** One labelled slider over whole units (hours or minutes). */
 @Composable
-private fun TimeSlider(label: String, value: Int, max: Int, enabled: Boolean, onValueChange: (Int) -> Unit) {
+private fun TimeSlider(label: String, value: Int, max: Int, onValueChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = label,
@@ -236,7 +228,6 @@ private fun TimeSlider(label: String, value: Int, max: Int, enabled: Boolean, on
         Slider(
             state = state,
             onValueChange = { onValueChange(it.roundToInt().coerceIn(0, max)) },
-            enabled = enabled,
             modifier = Modifier.weight(1f),
         )
     }

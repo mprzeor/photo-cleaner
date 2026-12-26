@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as PhotoCleanerApp).container
         setContent {
             PhotoCleanerTheme {
-                AccessGate { AppNavGraph(container = container, activityScope = this) }
+                AccessGate { AppNavGraph(container) }
             }
         }
     }

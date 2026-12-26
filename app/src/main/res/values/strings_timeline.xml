@@ -3,7 +3,6 @@
     <!-- Texts of the Timeline function. -->
     <string name="pick_folder">Choose folder</string>
     <string name="change_folder">Change folder</string>
-    <string name="folder_change_while_saving">A date is still being written, so the folder was not changed. Pick it again in a moment</string>
     <string name="rescan">Read the folder again</string>
     <string name="filter_undated">Show only files without a date</string>
     <string name="order_newest_first">Newest first</string>
@@ -18,12 +17,12 @@
         <item quantity="one">%d subfolder could not be read, so its files are not on this timeline.</item>
         <item quantity="other">%d subfolders could not be read, so their files are not on this timeline.</item>
     </plurals>
-    <string name="pending_file_not_listed">%1$s is no longer listed in this folder, so its date was not changed</string>
-    <string name="pending_file_changed">%1$s has changed since this dialog was opened, so its date was not changed. Check the date it shows now</string>
     <string name="no_undated">Every file has a date in its metadata.</string>
 
     <string name="scanning_listing">Listing folders…</string>
-    <string name="scanning_metadata">Reading files… %1$d of %2$d</string>
+    <string name="scanning_metadata">Reading files…</string>
+    <string name="scan_cancelled">The scan was cancelled. Tap the refresh button to read the folder.</string>
+    <string name="saving">Writing to the file…</string>
     <string name="scan_failed">Scan failed: %1$s</string>
 
     <string name="hint_drag">Long-press a thumbnail and drag it onto another day or between other files to change its capture date. Long-press and release a red-framed file in place to give it the date from its file name.</string>
@@ -84,7 +83,6 @@
     <string name="zone_from_device">device time zone (the file has none)</string>
     <string name="fast_scroll">Fast scroll</string>
     <string name="dialog_confirm">Change date</string>
-    <string name="dialog_cancel">Cancel</string>
 
     <string name="open_failed">This file cannot be opened in another app</string>
     <string name="date_unchanged">The new date is the same as the current one</string>

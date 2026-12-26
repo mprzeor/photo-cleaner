@@ -16,7 +16,7 @@ Makes smaller copies of the photos in one folder. Code:
 - **Size:** the longer side is at most 2048 pixels. A photo that is no larger keeps its size. Such a
   JPEG is saved anew without the parts named below, or copied as it is when that is not smaller.
 - **A file that is already there is left alone** and its photo is skipped, so a run that was
-  stopped goes on from where it was when the folder is picked again.
+  cancelled goes on from where it was when the folder is picked again.
 - **The originals are never opened for writing.** Each is read once, into the app's cache, and the
   thumbnail is made from that copy. It gets its real name only when it is complete.
 

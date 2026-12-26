@@ -12,6 +12,7 @@ import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.analysis.MatchSettings
 import pl.przeor.photocleaner.di.AppContainer
 import pl.przeor.photocleaner.files.MediaLibrary
+import pl.przeor.photocleaner.processing.ScanEngine
 import pl.przeor.photocleaner.processing.ScanState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,8 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class ResultsViewModel(private val container: AppContainer) : ViewModel() {
-    private val engine = container.scanEngine
+class ResultsViewModel(private val container: AppContainer, private val engine: ScanEngine) : ViewModel() {
     private val store = container.settingsStore
 
     private val _settings = MutableStateFlow(store.loadMatchSettings())
@@ -138,7 +138,7 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
                 uri?.let { MediaLibrary.isTrashed(container.contentResolver, it) }
             } ?: confirmed
             if (trashed) {
-                engine.removeFeatures(setOf(key))
+                engine.remove(key)
                 _messages.tryEmit("Photo moved to Trash")
             } else if (confirmed) {
                 _messages.tryEmit("The system did not move the photo to the Trash")

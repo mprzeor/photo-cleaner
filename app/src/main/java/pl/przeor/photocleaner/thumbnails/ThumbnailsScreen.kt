@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.thumbnails
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,21 +12,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.ui.common.ProgressDialog
 import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,11 +32,8 @@ fun ThumbnailsScreen(viewModel: ThumbnailsViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pickFolder = rememberFolderPicker(viewModel::start)
 
-    // The phone would put the app to sleep with the screen off.
-    val view = LocalView.current
-    DisposableEffect(state.running) {
-        view.keepScreenOn = state.running
-        onDispose { view.keepScreenOn = false }
+    if (state.running) {
+        ProgressDialog(stringResource(R.string.thumbnails_making), state.done, state.total, onCancel = viewModel::cancel)
     }
 
     Scaffold(
@@ -60,15 +53,7 @@ fun ThumbnailsScreen(viewModel: ThumbnailsViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.thumbnails_about), style = MaterialTheme.typography.bodyMedium)
-            if (state.running) {
-                LinearProgressIndicator(
-                    progress = { if (state.total == 0) 0f else state.done.toFloat() / state.total },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedButton(onClick = viewModel::cancel) { Text(stringResource(R.string.thumbnails_stop)) }
-            } else {
-                Button(onClick = pickFolder) { Text(stringResource(R.string.pick_folder)) }
-            }
+            Button(onClick = pickFolder) { Text(stringResource(R.string.pick_folder)) }
             state.error?.let { ErrorText(it) }
             state.target?.let { target ->
                 Text(target, style = MaterialTheme.typography.titleMedium)

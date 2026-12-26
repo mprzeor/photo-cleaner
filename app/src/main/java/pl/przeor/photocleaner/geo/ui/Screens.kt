@@ -19,7 +19,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.UiState
 import pl.przeor.photocleaner.geo.scan.FolderScanner
+import pl.przeor.photocleaner.ui.common.ProgressDialog
 
 @Composable
 fun StartScreen(
@@ -78,11 +78,7 @@ fun StartScreen(
 
         if (state.folder != null) {
             Spacer(Modifier.height(24.dp))
-            if (state.diagnosing) {
-                BusyIndicator()
-            } else {
-                TextButton(onClick = onDiagnostics) { Text("Look diagnostics") }
-            }
+            TextButton(onClick = onDiagnostics) { Text("Look diagnostics") }
         }
         state.error?.let {
             Spacer(Modifier.height(16.dp))
@@ -90,6 +86,7 @@ fun StartScreen(
         }
     }
 
+    if (state.diagnosing) ProgressDialog("Look diagnostics")
     state.diagnostics?.let { report ->
         AlertDialog(
             onDismissRequest = onDismissDiagnostics,
@@ -110,32 +107,17 @@ fun StartScreen(
 }
 
 @Composable
-fun ScanningScreen(state: UiState.Scanning, onCancel: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("Scanning: ${PhoneFolder.label(state.folder)}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        if (state.total > 0) {
-            LinearProgressIndicator(progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Text(
-                when (state.phase) {
-                    FolderScanner.Phase.METADATA -> "Reading metadata: ${state.done} / ${state.total}"
-                    FolderScanner.Phase.VISUAL -> "Analyzing looks (thumbnails and neural model): ${state.done} / ${state.total}"
-                },
-            )
-        } else {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(8.dp))
-            Text("Listing files in the folder and its subfolders…")
-        }
-        Spacer(Modifier.height(24.dp))
-        TextButton(onClick = onCancel) { Text("Cancel") }
-    }
-}
+fun ScanningScreen(state: UiState.Scanning, onCancel: () -> Unit) = ProgressDialog(
+    title = when {
+        state.total == 0 -> "Listing files…"
+        state.phase == FolderScanner.Phase.METADATA -> "Reading metadata…"
+        else -> "Analyzing looks…"
+    },
+    done = state.done,
+    total = state.total,
+    detail = PhoneFolder.label(state.folder),
+    onCancel = onCancel,
+)
 
 @Composable
 fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onPickFolder: () -> Unit, onUndo: () -> Unit, onBack: () -> Unit) {

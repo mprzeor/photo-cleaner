@@ -3,7 +3,6 @@ package pl.przeor.photocleaner.timeline.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -63,10 +61,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.MediaLibrary
-import pl.przeor.photocleaner.timeline.ScanProgress
 import pl.przeor.photocleaner.timeline.TimelineViewModel
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
+import pl.przeor.photocleaner.ui.common.ProgressDialog
 import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 import java.io.IOException
 
@@ -93,8 +91,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
         }
     }
 
-    // A write is finished before another function can be opened.
-    BackHandler(enabled = state.saving) {}
     val pickFolder = rememberFolderPicker(viewModel::openFolder)
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -122,7 +118,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !state.saving) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back_to_start))
                     }
                 },
@@ -135,7 +131,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                                 tint = if (state.showOnlyUndated) UndatedRed else LocalContentColor.current,
                             )
                         }
-                        IconButton(onClick = { viewModel.rescan() }, enabled = state.scan == null && !state.saving) {
+                        IconButton(onClick = viewModel::rescan) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.rescan))
                         }
                     }
@@ -146,7 +142,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.change_folder)) },
-                                enabled = !state.saving,
                                 onClick = {
                                     menuOpen = false
                                     pickFolder()
@@ -166,7 +161,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                             state.undoName?.let { name ->
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.menu_undo, name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    enabled = !state.saving,
                                     onClick = {
                                         menuOpen = false
                                         viewModel.undoLastChange()
@@ -181,7 +175,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            state.scan?.let { ScanProgressBar(it) }
             state.error?.let {
                 Text(
                     text = it,
@@ -241,43 +234,27 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                 } else {
                     null
                 },
-                canRename = !state.saving && state.scan == null,
                 onRename = { newName -> viewModel.rename(item, newName) },
                 onDismiss = viewModel::closeDetails,
             )
         }
     }
 
-    state.pending?.let { pending ->
-        ConfirmDateChangeDialog(
+    val pending = state.pending
+    val scan = state.scan
+    when {
+        state.saving -> ProgressDialog(stringResource(R.string.saving))
+        scan != null -> ProgressDialog(
+            title = stringResource(if (scan.phase == FolderScanner.Phase.LISTING) R.string.scanning_listing else R.string.scanning_metadata),
+            done = scan.done,
+            total = scan.total,
+            onCancel = viewModel::cancelScan,
+        )
+        pending != null -> ConfirmDateChangeDialog(
             pending = pending,
             zones = state.zones,
-            saving = state.saving,
             onConfirm = viewModel::confirmDateChange,
             onDismiss = viewModel::cancelDateChange,
-        )
-    }
-}
-
-@Composable
-private fun ScanProgressBar(progress: ScanProgress) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (progress.phase == FolderScanner.Phase.METADATA && progress.total > 0) {
-            LinearProgressIndicator(
-                progress = { progress.done.toFloat() / progress.total },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = when (progress.phase) {
-                FolderScanner.Phase.LISTING -> stringResource(R.string.scanning_listing)
-                FolderScanner.Phase.METADATA -> stringResource(R.string.scanning_metadata, progress.done, progress.total)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
