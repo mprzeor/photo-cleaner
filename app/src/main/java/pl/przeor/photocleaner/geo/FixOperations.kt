@@ -6,6 +6,7 @@ import androidx.core.net.toFile
 import androidx.exifinterface.media.ExifInterface
 import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.files.FileTimes
+import pl.przeor.photocleaner.files.MediaLibrary
 import pl.przeor.photocleaner.geo.meta.ExifWriter
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.meta.Mp4GpsWriter
@@ -234,10 +235,13 @@ class FixOperations(private val context: Context) {
      * After a write and after an undo: gives [file] the modification time it had
      * before ([modifiedBefore]) and returns what became of that. Null, with the time left as it
      * is, when [modifiedBefore] is: the app could not tell it, or the time is not the file's own
-     * any more.
+     * any more. Either way the media library reads the file again, for its new position.
      */
-    private fun keepModified(file: File, modifiedBefore: Long?): FileTimes.Result? =
-        modifiedBefore?.let { FileTimes.apply(context, file, it) }
+    private fun keepModified(file: File, modifiedBefore: Long?): FileTimes.Result? {
+        if (modifiedBefore != null) return FileTimes.apply(context, file, modifiedBefore)
+        MediaLibrary.update(context, file)
+        return null
+    }
 
     /**
      * Throws when [target] holds a position the scan did not find – [found] is what the file
