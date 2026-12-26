@@ -28,14 +28,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.geo.GeoFinderViewModel
 import pl.przeor.photocleaner.geo.UiState
-import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val folder = (state as? UiState.Idle)?.folder ?: (state as? UiState.Done)?.folder
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked, startAt = folder)
     val review = state as? UiState.Review
     val busy = review?.busy == true || (state as? UiState.Done)?.busy == true
     var leaving by remember { mutableStateOf(false) }
@@ -78,7 +75,6 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
             when (val s = state) {
                 is UiState.Idle -> StartScreen(
                     state = s,
-                    onPickFolder = pickFolder,
                     onScan = viewModel::startScan,
                     onDiagnostics = viewModel::runDiagnostics,
                     onDismissDiagnostics = viewModel::dismissDiagnostics,
@@ -96,9 +92,8 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
                 is UiState.Done -> DoneScreen(
                     state = s,
                     onRescan = viewModel::startScan,
-                    onPickFolder = pickFolder,
                     onUndo = viewModel::undo,
-                    onBack = viewModel::backToStart,
+                    onBack = onBack,
                 )
             }
         }
