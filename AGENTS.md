@@ -8,7 +8,9 @@ This holds for writing code and for reviewing it:
 - **Work for that phone.** Do not add code for unusual devices or other cases this user is not
   going to meet. `minSdk` is 36 (Android 16), so there are no older versions to think of.
 - **Only files that are physically on the phone**, in folders of its own storage. No cloud
-  storage providers, and no code for a file that is somewhere else or still loading.
+  storage providers, and no code for a file that is somewhere else or still loading. Folders are
+  listed and files are read by their path, with the shared code in `files/`; the app does not start
+  without access to all files and to photos and videos with their location.
 - **No cache between scans.** A scan reads every file. Do not add a database or a file of
   remembered results.
 - **One thing at a time.** The user finishes the work in one function before opening another, so
@@ -24,7 +26,8 @@ This holds for writing code and for reviewing it:
   preventing whenever ordinary use can lead to it, and that includes the app being closed in the
   middle of a write.
 - The app is being simplified step by step to match these rules. Code that still goes against
-  them (cloud providers, journals and start-up repairs, the lock shared by Geo and Timeline) is
-  going to be removed: do not extend it, and do not report in a review that it is still there.
+  them (journals and start-up repairs, what the code that writes still has for storage providers,
+  the lock shared by Geo and Timeline) is going to be removed: do not extend it, and do not report
+  in a review that it is still there.
 
 Code, comments, texts on screen, documentation and commit messages are in English.

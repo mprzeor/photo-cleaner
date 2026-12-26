@@ -1,20 +1,16 @@
 package pl.przeor.photocleaner.geo
 
-import android.net.Uri
+import pl.przeor.photocleaner.files.FileTimes
 import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.scan.FolderScanner
-import pl.przeor.photocleaner.timeline.io.FileTimes
-
-data class FolderInfo(val treeUri: Uri, val displayName: String)
+import java.io.File
 
 /**
  * What a result line adds about the file's modification time: [note] when the app set out to
  * give the file back the time it had and could not, nothing otherwise. [result] is what became
- * of the attempt (see [FixOperations.Written.fileTime]); null when there was none, as on a
- * device where the app has no access to all files – that is how things are there, not something
- * that went wrong with this file.
+ * of the attempt (see [FixOperations.Written.fileTime]); null when there was none.
  */
 internal fun fileTimeNote(result: FileTimes.Result?, note: String): String =
     if (result == null || result == FileTimes.Result.UPDATED) "" else note
@@ -24,7 +20,6 @@ data class Summary(
     val subfolders: Int = 0,     // subfolders that were searched
     val unreadableFolders: Int = 0, // subfolders that could not be listed
     val unread: Int = 0,         // files whose metadata could not be read: left out, as nobody knows whether they have a position
-    val hidden: Int = 0,         // files read in a way that may hide the position, with none found: left out for the same reason
     val withoutGps: Int = 0,     // of which without a usable position (missing or 0, 0): the files to fix
     val unsupported: Int = 0,    // skipped automatically: format cannot be written
     val fixed: Int = 0,          // files that received a position
@@ -38,17 +33,16 @@ data class Summary(
 
 sealed interface UiState {
     data class Idle(
-        val folder: FolderInfo?,
+        val folder: File?,
         val error: String? = null,
         /** What the app had to report on its own, e.g. that an interrupted write was rolled back. */
         val notice: String? = null,
-        val mediaLocationGranted: Boolean = true,
         val diagnosing: Boolean = false,
         val diagnostics: String? = null,
     ) : UiState
 
     data class Scanning(
-        val folder: FolderInfo,
+        val folder: File,
         val done: Int,
         val total: Int,
         /** Reading metadata first, then analysing how every file looks. */
@@ -56,7 +50,7 @@ sealed interface UiState {
     ) : UiState
 
     data class Review(
-        val folder: FolderInfo,
+        val folder: File,
         /** The file that lacks a GPS position. */
         val target: MediaFile,
         /** Two independent lists of up to four proposed source files each: by name/time and by looks. Both may be empty. */
@@ -81,10 +75,9 @@ sealed interface UiState {
     }
 
     data class Done(
-        val folder: FolderInfo,
+        val folder: File,
         val summary: Summary,
         val lastResult: String? = null,
-        val mediaLocationGranted: Boolean = true,
         /** [lastResult] reports a write that can still be taken back. */
         val canUndo: Boolean = false,
         /** An undo is running. */

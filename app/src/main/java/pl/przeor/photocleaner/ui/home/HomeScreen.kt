@@ -1,8 +1,5 @@
 package pl.przeor.photocleaner.ui.home
 
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,37 +37,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.processing.ScanState
-import pl.przeor.photocleaner.ui.common.folderLabel
 import pl.przeor.photocleaner.ui.common.formatDuration
+import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 import pl.przeor.photocleaner.ui.common.unreadableFoldersNote
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current
     val folder by vm.folder.collectAsStateWithLifecycle()
     val recursive by vm.recursive.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
     val running = scanState is ScanState.Running
 
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: SecurityException) {
-                // The provider does not offer a lasting grant; the folder still works until the app closes.
-            }
-            vm.onFolderPicked(uri)
-        }
-    }
+    val pickFolder = rememberFolderPicker(vm::onFolderPicked)
 
     // Jump to results exactly once when a scan we watched finishes.
     var wasRunning by rememberSaveable { mutableStateOf(false) }
@@ -119,7 +105,7 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = folder?.let { folderLabel(it) } ?: "No folder selected",
+                            text = folder?.let { PhoneFolder.label(it) } ?: "No folder selected",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2,
@@ -135,7 +121,7 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                         Switch(checked = recursive, onCheckedChange = vm::setRecursive, enabled = !running)
                     }
                     OutlinedButton(
-                        onClick = { pickFolder.launch(folder) },
+                        onClick = pickFolder,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !running,
                     ) {

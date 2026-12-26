@@ -1,23 +1,21 @@
 package pl.przeor.photocleaner.analysis
 
-import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import pl.przeor.photocleaner.data.media.ExifReader
-import pl.przeor.photocleaner.data.media.ImageEntry
+import java.io.File
 
 /**
  * The expensive per-image step. Decodes the picture at a small size (≤ ~160 px on the long
  * edge, using JPEG's native sub-sampling so it is cheap), computes every hash + the colour
  * histogram, and reads EXIF GPS/time. Returns null when the file cannot be decoded.
  */
-class FeatureExtractor(private val resolver: ContentResolver) {
+class FeatureExtractor {
 
-    fun extract(entry: ImageEntry): ImageFeatures? {
+    fun extract(file: File): ImageFeatures? {
         // 1. Read dimensions only.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val boundsStream = resolver.openInputStream(entry.uri) ?: return null
-        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) } // returns null by design here
+        BitmapFactory.decodeFile(file.path, bounds) // returns null by design here
         val fullW = bounds.outWidth
         val fullH = bounds.outHeight
         if (fullW <= 0 || fullH <= 0) return null
@@ -29,8 +27,7 @@ class FeatureExtractor(private val resolver: ContentResolver) {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = resolver.openInputStream(entry.uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            ?: return null
+        val bitmap = BitmapFactory.decodeFile(file.path, opts) ?: return null
 
         // 3. Hash + histogram.
         val hashes = try {
@@ -40,14 +37,12 @@ class FeatureExtractor(private val resolver: ContentResolver) {
         }
 
         // 4. Metadata.
-        val meta = ExifReader.read(resolver, entry.uri)
+        val meta = ExifReader.read(file)
 
         return ImageFeatures(
-            key = entry.key,
-            uri = entry.uri,
-            name = entry.name,
-            size = entry.size,
-            lastModified = entry.lastModified,
+            file = file,
+            size = file.length(),
+            lastModified = file.lastModified(),
             width = fullW,
             height = fullH,
             aHash = hashes.aHash,

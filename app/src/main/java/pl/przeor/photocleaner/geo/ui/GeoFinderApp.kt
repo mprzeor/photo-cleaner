@@ -1,7 +1,5 @@
 package pl.przeor.photocleaner.geo.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,45 +16,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.geo.GeoFinderViewModel
 import pl.przeor.photocleaner.geo.UiState
-import pl.przeor.photocleaner.geo.io.MediaAccess
+import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.onFolderPicked(uri)
-    }
-
-    var scanAfterPermission by remember { mutableStateOf(false) }
-    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        viewModel.onPermissionsResult()
-        if (scanAfterPermission) {
-            scanAfterPermission = false
-            viewModel.startScan()
-        }
-    }
-
-    fun requestPermissions(thenScan: Boolean) {
-        val missing = MediaAccess.permissionsToRequest(context)
-        if (missing.isEmpty()) {
-            if (thenScan) viewModel.startScan()
-        } else {
-            scanAfterPermission = thenScan
-            permissionRequest.launch(missing.toTypedArray())
-        }
-    }
+    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
 
     Scaffold(
         topBar = {
@@ -81,11 +53,9 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
             when (val s = state) {
                 is UiState.Idle -> StartScreen(
                     state = s,
-                    onPickFolder = { folderPicker.launch(s.folder?.treeUri) },
-                    onScan = { requestPermissions(thenScan = true) },
-                    onGrantPermission = { requestPermissions(thenScan = false) },
+                    onPickFolder = pickFolder,
+                    onScan = viewModel::startScan,
                     onDiagnostics = viewModel::runDiagnostics,
-                    onVisualDiagnostics = viewModel::runVisualDiagnostics,
                     onDismissDiagnostics = viewModel::dismissDiagnostics,
                 )
                 is UiState.Scanning -> ScanningScreen(state = s, onCancel = viewModel::cancelScan)
@@ -100,8 +70,8 @@ fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
                 )
                 is UiState.Done -> DoneScreen(
                     state = s,
-                    onRescan = { requestPermissions(thenScan = true) },
-                    onPickFolder = { folderPicker.launch(s.folder.treeUri) },
+                    onRescan = viewModel::startScan,
+                    onPickFolder = pickFolder,
                     onUndo = viewModel::undo,
                     onBack = viewModel::backToStart,
                 )

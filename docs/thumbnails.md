@@ -35,6 +35,6 @@ HDR gain map and the video of a motion photo.
 
 ## Permissions
 
-Access to all files, to create folders under `Photos` and to keep the modification time, and access
-to photos with their location: without it Android takes the location out of what the app reads. The
-app asks for both and does not start without them.
+The ones the whole app asks for before its start screen (see the
+[README](../README.md#permissions-and-network)). Here access to all files is what lets the app
+create folders under `Photos` and keep the modification time.

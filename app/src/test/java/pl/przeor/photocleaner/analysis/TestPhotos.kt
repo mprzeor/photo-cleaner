@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.analysis
 
-import android.net.Uri
+import java.io.File
 
 /** A photo as the matcher sees it; every test names only what it is about. */
 internal fun photo(
@@ -17,9 +17,7 @@ internal fun photo(
     latitude: Double? = null,
     longitude: Double? = null,
 ) = ImageFeatures(
-    key = key,
-    uri = Uri.parse("content://test/$key"),
-    name = "$key.jpg",
+    file = File(key),
     size = size,
     lastModified = lastModified,
     width = width,

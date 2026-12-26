@@ -2,8 +2,10 @@ package pl.przeor.photocleaner.geo
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toFile
 import androidx.exifinterface.media.ExifInterface
 import pl.przeor.photocleaner.di.MediaWrites
+import pl.przeor.photocleaner.files.FileTimes
 import pl.przeor.photocleaner.geo.meta.ExifWriter
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.meta.Mp4GpsWriter
@@ -13,9 +15,7 @@ import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.safety.BackupStore
 import pl.przeor.photocleaner.geo.safety.SafeWriter
-import pl.przeor.photocleaner.geo.scan.MediaTypes
 import pl.przeor.photocleaner.timeline.PendingWrites
-import pl.przeor.photocleaner.timeline.io.FileTimes
 import java.io.File
 import java.io.IOException
 
@@ -31,8 +31,7 @@ import java.io.IOException
  * A write stamps the file with the present moment, and gallery apps date a video – and a photo
  * without a date of its own – by that stamp: a file that only received a position would move to
  * today. So the modification time the file had is given back to it after a write and after an
- * undo, where the app can do that (see [FileTimes]: the file has a path and the app has access
- * to all files). Elsewhere the time is left as the write set it.
+ * undo (see [FileTimes]).
  *
  * The Timeline part writes to the same files. Every write, undo and repair of either part holds
  * [MediaWrites], so they never overlap. What either part could not finish on a file – Timeline a
@@ -54,7 +53,6 @@ class FixOperations(private val context: Context) {
         internal val done: SafeWriter.Done,
         /** The modification time the file had before the write, for [undo] to give back. */
         internal val modifiedBefore: Long? = null,
-        internal val mime: String = "",
         val fileTime: FileTimes.Result? = null,
         /** The modification time the write left the file with, once [modifiedBefore] was given back or was not; null when the app cannot tell. */
         internal val modifiedAfter: Long? = null,
@@ -92,7 +90,7 @@ class FixOperations(private val context: Context) {
 
     /** Null when metadata can be written to [file]; otherwise a user-facing reason. */
     fun writeBlocker(file: MediaFile): String? {
-        val mime = MediaTypes.effectiveMime(file.name, file.mime)
+        val mime = file.mime
         return if (file.isVideo) {
             if (mime in videoWritable) null else "Metadata can only be written to MP4/MOV/3GP (this file: $mime)"
         } else {
@@ -107,7 +105,7 @@ class FixOperations(private val context: Context) {
     fun copyFrom(target: MediaFile, source: MediaFile): Written = MediaWrites.exclusive {
         val gps = source.gps ?: throw IOException("The selected file has no GPS position")
         writeBlocker(target)?.let { throw IOException(it) }
-        val sourceTags = if (target.isVideo || source.isVideo) emptyMap() else ExifWriter.readTags(context, source.uri, ExifWriter.GPS_TAGS)
+        val sourceTags = if (target.isVideo || source.isVideo) emptyMap() else ExifWriter.readTags(source.file, ExifWriter.GPS_TAGS)
         write(target, gps, sourceTags)
     }
 
@@ -143,13 +141,13 @@ class FixOperations(private val context: Context) {
         if (writer.undoFinished(done)) return@exclusive null
         // Asked before anything below writes to the file: when somebody else has written to it
         // since the position went in, its old time is not its own any more.
-        val leftAlone = written.leftAlone { FileTimes.modified(context, uri) }
+        val leftAlone = written.leftAlone { FileTimes.modifiedOf(uri.toFile()) }
         PendingWrites.finish(context, uri)
         if (!writer.undoFinished(done)) open(uri).use { writer.undo(it, done) }
         // The file was put back just now, with every other write kept out. Unless somebody else
         // wrote to it since the position went in, it is byte for byte what it was before that,
         // so the time it had then is its own again.
-        keepModified(uri, written.mime, written.modifiedBefore.takeIf { leftAlone })
+        keepModified(uri.toFile(), written.modifiedBefore.takeIf { leftAlone })
     }
 
     /**
@@ -197,8 +195,7 @@ class FixOperations(private val context: Context) {
         PendingWrites.finish(context, target.uri)
         // Asked after the settling above, which may have written to the file itself, and before
         // the write, which leaves the present moment as the file's time.
-        val modifiedBefore = FileTimes.modified(context, target.uri)
-        val mime = MediaTypes.effectiveMime(target.name, target.mime)
+        val modifiedBefore = FileTimes.modifiedOf(target.file)
         val done = open(target.uri).use { file ->
             val uri = target.uri.toString()
             if (target.isVideo) {
@@ -229,19 +226,18 @@ class FixOperations(private val context: Context) {
                 }
             }
         }
-        // Only now that the file is closed: closing it is what makes the provider look at it again.
-        val fileTime = keepModified(target.uri, mime, modifiedBefore)
-        return Written(stored, done, modifiedBefore, mime, fileTime, FileTimes.modified(context, target.uri))
+        val fileTime = keepModified(target.file, modifiedBefore)
+        return Written(stored, done, modifiedBefore, fileTime, FileTimes.modifiedOf(target.file))
     }
 
     /**
-     * After a write and after an undo: gives the file at [uri] the modification time it had
+     * After a write and after an undo: gives [file] the modification time it had
      * before ([modifiedBefore]) and returns what became of that. Null, with the time left as it
-     * is, when [modifiedBefore] is: the app could not tell it, for the reasons for which it
-     * cannot set one either, or the time is not the file's own any more.
+     * is, when [modifiedBefore] is: the app could not tell it, or the time is not the file's own
+     * any more.
      */
-    private fun keepModified(uri: Uri, mime: String, modifiedBefore: Long?): FileTimes.Result? =
-        modifiedBefore?.let { FileTimes.apply(context, uri, mime, it) }
+    private fun keepModified(file: File, modifiedBefore: Long?): FileTimes.Result? =
+        modifiedBefore?.let { FileTimes.apply(context, file, it) }
 
     /**
      * Throws when [target] holds a position the scan did not find – [found] is what the file

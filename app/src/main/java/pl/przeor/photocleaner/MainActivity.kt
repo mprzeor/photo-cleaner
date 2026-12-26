@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import pl.przeor.photocleaner.ui.navigation.AppNavGraph
+import pl.przeor.photocleaner.ui.start.AccessGate
 import pl.przeor.photocleaner.ui.theme.PhotoCleanerTheme
 
 class MainActivity : ComponentActivity() {
@@ -14,7 +15,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as PhotoCleanerApp).container
         setContent {
             PhotoCleanerTheme {
-                AppNavGraph(container = container, activityScope = this)
+                AccessGate { AppNavGraph(container = container, activityScope = this) }
             }
         }
     }

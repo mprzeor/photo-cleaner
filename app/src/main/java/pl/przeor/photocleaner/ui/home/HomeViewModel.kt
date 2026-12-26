@@ -1,28 +1,28 @@
 package pl.przeor.photocleaner.ui.home
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import pl.przeor.photocleaner.di.AppContainer
 import pl.przeor.photocleaner.processing.ScanState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 
 class HomeViewModel(container: AppContainer) : ViewModel() {
     private val store = container.settingsStore
     private val engine = container.scanEngine
 
-    private val _folder = MutableStateFlow(store.folderUri)
-    val folder: StateFlow<Uri?> = _folder.asStateFlow()
+    private val _folder = MutableStateFlow(store.folder)
+    val folder: StateFlow<File?> = _folder.asStateFlow()
 
     private val _recursive = MutableStateFlow(store.recursive)
     val recursive: StateFlow<Boolean> = _recursive.asStateFlow()
 
     val scanState: StateFlow<ScanState> = engine.state
 
-    fun onFolderPicked(uri: Uri) {
-        store.folderUri = uri
-        _folder.value = uri
+    fun onFolderPicked(folder: File) {
+        store.folder = folder
+        _folder.value = folder
         engine.reset() // previous results belong to another folder
     }
 

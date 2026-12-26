@@ -172,8 +172,8 @@ fun FullScreenViewer(
 @Composable
 private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
     val context = LocalContext.current
-    var scale by remember(file.uri) { mutableFloatStateOf(1f) }
-    var offset by remember(file.uri) { mutableStateOf(Offset.Zero) }
+    var scale by remember(file.file) { mutableFloatStateOf(1f) }
+    var offset by remember(file.file) { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
     fun clamp(candidate: Offset, atScale: Float): Offset {
@@ -191,17 +191,17 @@ private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
         scale = newScale
     }
 
-    val request = remember(file.uri) {
-        ImageRequest.Builder(context).data(file.uri).size(FULL_SIZE).crossfade(true).build()
+    val request = remember(file.file) {
+        ImageRequest.Builder(context).data(file.file).size(FULL_SIZE).crossfade(true).build()
     }
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { containerSize = it }
-            .pointerInput(file.uri) {
+            .pointerInput(file.file) {
                 detectTapGestures(onDoubleTap = { tap -> zoomTo(if (scale > 1f) 1f else DOUBLE_TAP_ZOOM, tap) })
             }
-            .pointerInput(file.uri) {
+            .pointerInput(file.file) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     do {
@@ -247,7 +247,7 @@ private fun ZoomableImage(file: MediaFile, imageLoader: ImageLoader) {
 /** A video: its preview frame with a play button; tapping it starts playback with system controls. */
 @Composable
 private fun VideoPage(file: MediaFile, imageLoader: ImageLoader, isCurrent: Boolean) {
-    var playing by remember(file.uri) { mutableStateOf(false) }
+    var playing by remember(file.file) { mutableStateOf(false) }
     LaunchedEffect(isCurrent) { if (!isCurrent) playing = false }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -267,8 +267,8 @@ private fun VideoPage(file: MediaFile, imageLoader: ImageLoader, isCurrent: Bool
             )
         } else {
             val context = LocalContext.current
-            val request = remember(file.uri) {
-                ImageRequest.Builder(context).data(file.uri).size(FULL_SIZE).videoFramePercent(0.1).build()
+            val request = remember(file.file) {
+                ImageRequest.Builder(context).data(file.file).size(FULL_SIZE).videoFramePercent(0.1).build()
             }
             SubcomposeAsyncImage(
                 model = request,

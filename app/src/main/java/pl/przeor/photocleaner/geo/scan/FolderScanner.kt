@@ -1,16 +1,17 @@
 package pl.przeor.photocleaner.geo.scan
 
 import android.content.Context
-import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.di.MediaWrites
-import pl.przeor.photocleaner.geo.io.SafOps
+import pl.przeor.photocleaner.files.MediaTypes
+import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.vision.SemanticEmbedder
 import pl.przeor.photocleaner.geo.vision.SignatureLoader
+import java.io.File
 import java.util.Locale
 
 /**
@@ -34,29 +35,27 @@ class FolderScanner(private val context: Context) {
         val semanticModel: Boolean,
     )
 
-    suspend fun scan(treeUri: Uri, onProgress: (phase: Phase, done: Int, total: Int) -> Unit): Result = withContext(Dispatchers.IO) {
-        val listing = SafOps.listTree(context.contentResolver, treeUri) { ensureActive() }
-        val media = listing.files.filter { MediaTypes.isMedia(it.item.name, it.item.mime) }
+    suspend fun scan(folder: File, onProgress: (phase: Phase, done: Int, total: Int) -> Unit): Result = withContext(Dispatchers.IO) {
+        val listing = PhoneFolder.list(folder) { ensureActive() }
+        val media = listing.files.filter { MediaTypes.isMedia(it.file.name) }
 
         onProgress(Phase.METADATA, 0, media.size)
         val files = inParallel(media, PARALLELISM, { done -> onProgress(Phase.METADATA, done, media.size) }) { found ->
-            val child = found.item
-            val isVideo = MediaTypes.isVideo(child.name, child.mime)
-            val meta = MediaWrites.reading { MetadataReader.read(context, child.uri, child.name, isVideo) }
+            val file = found.file
+            val isVideo = MediaTypes.isVideo(file.name)
+            val meta = MediaWrites.reading { MetadataReader.read(file, isVideo) }
             MediaFile(
-                uri = child.uri,
-                name = child.name,
+                file = file,
                 folder = found.folder,
-                mime = MediaTypes.effectiveMime(child.name, child.mime),
-                size = child.size,
-                lastModified = child.lastModified,
+                mime = MediaTypes.mimeOf(file.name),
+                size = file.length(),
+                lastModified = file.lastModified(),
                 isVideo = isVideo,
                 gps = meta.gps,
                 gpsZero = meta.gpsZero,
                 takenAt = meta.takenAt,
                 takenAtSource = meta.source,
                 metadataRead = meta.read,
-                positionHidden = meta.positionHidden,
             )
         }
 
@@ -69,9 +68,9 @@ class FolderScanner(private val context: Context) {
             val embedder = SemanticEmbedder.open(context)
             semanticModel = embedder != null
             try {
-                val signatures = SignatureLoader(context, embedder)
+                val signatures = SignatureLoader(embedder)
                 inParallel(files, PARALLELISM, { done -> onProgress(Phase.VISUAL, done, files.size) }) { file ->
-                    file.copy(visual = MediaWrites.reading { signatures.load(file.uri, file.isVideo) })
+                    file.copy(visual = MediaWrites.reading { signatures.load(file.file, file.isVideo) })
                 }
             } finally {
                 embedder?.close()

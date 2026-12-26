@@ -10,10 +10,9 @@ import java.io.InputStream
  *
  * Since Android 12 a read-only open of a file on shared storage is routed through the media
  * provider, which may blank the GPS position for the caller. A read/write open is served straight
- * from the file (the Geo part reads positions the same way, see its `MediaAccess`). A copy with the
- * position blanked would be written back as the new file – and kept as the copy for undo – so the
- * position would be lost for good. Read-only is therefore only the fallback, for providers that
- * offer nothing else, and no fallback at all for the providers that blank (see [modesFor]).
+ * from the file. A copy with the position blanked would be written back as the new file – and kept
+ * as the copy for undo – so the position would be lost for good. Read-only is therefore only the
+ * fallback, and no fallback at all for the providers that blank (see [modesFor]).
  *
  * It also says how a document is opened to be replaced ([REPLACING_MODES]), and when what was
  * read counts as the whole document ([requireComplete], [readWhole]).
@@ -52,12 +51,13 @@ internal object ExactRead {
     fun providerOf(authority: String?): String? = authority?.substringAfterLast('@')
 
     /**
-     * The open modes to try for a document of the provider [authority]. For the phone's own storage
-     * that is read/write alone: when it cannot be had – even for a passing reason – a read-only
-     * copy must not stand in for it, because it would be written back without the position. The
-     * file is then not read, and so not written, at all.
+     * The open modes to try for a document of the provider [authority], which a `file://` address
+     * has none of. For the phone's own storage that is read/write alone: when it cannot be had –
+     * even for a passing reason – a read-only copy must not stand in for it, because it would be
+     * written back without the position. The file is then not read, and so not written, at all.
      */
-    fun modesFor(authority: String?): List<String> = if (providerOf(authority) in BLANKING_AUTHORITIES) EXACT_ONLY else MODES
+    fun modesFor(authority: String?): List<String> =
+        if (authority.isNullOrEmpty() || providerOf(authority) in BLANKING_AUTHORITIES) EXACT_ONLY else MODES
 
     /** What [open] returns for the first of [modes] it accepts; throws the last failure when it accepts none ([otherwise] when there was none). */
     fun <T : Any> open(modes: List<String> = MODES, otherwise: String = "Cannot open the file for reading", open: (mode: String) -> T?): T {

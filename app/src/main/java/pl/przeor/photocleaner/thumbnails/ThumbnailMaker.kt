@@ -5,14 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaScannerConnection
-import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import pl.przeor.photocleaner.di.MediaWrites
-import pl.przeor.photocleaner.geo.io.MediaAccess
-import pl.przeor.photocleaner.timeline.io.FileTimes
-import pl.przeor.photocleaner.timeline.io.SafOps
+import pl.przeor.photocleaner.files.FileTimes
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -24,7 +20,7 @@ import java.io.IOException
 class ThumbnailMaker(private val context: Context) {
 
     /** Puts the thumbnail of [photo] into [folder]; false when there is a file of its name already, which stays as it is. */
-    fun make(photo: SafOps.ChildDoc, folder: File): Boolean {
+    fun make(photo: File, folder: File): Boolean {
         val thumb = File(folder, ThumbnailNames.thumbOf(photo.name))
         if (thumb.exists()) return false
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create the folder $folder")
@@ -33,8 +29,8 @@ class ThumbnailMaker(private val context: Context) {
         val work = File(folder, ".${thumb.name}.tmp")
         try {
             val modified = MediaWrites.reading {
-                copyOriginal(photo.uri, original)
-                FileTimes.modified(context, photo.uri) ?: photo.lastModified
+                photo.copyTo(original, overwrite = true)
+                photo.lastModified()
             }
             shrink(original, work)
             if (!FileTimes.setModified(work, modified)) throw IOException("The modification time cannot be set")
@@ -45,15 +41,6 @@ class ThumbnailMaker(private val context: Context) {
         }
         MediaScannerConnection.scanFile(context, arrayOf(thumb.path), null, null)
         return true
-    }
-
-    private fun copyOriginal(photo: Uri, copy: File) {
-        // The one way to read a photo with its location that does not open it for writing.
-        val descriptor = MediaAccess.openVia(context, photo, MediaAccess.Route.MEDIA_STORE_ORIGINAL)
-            ?: throw IOException("Android does not give access to the photo with its location")
-        val size = descriptor.statSize
-        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input -> copy.outputStream().use { input.copyTo(it) } }
-        if (copy.length() != size) throw IOException("The photo could not be read to the end")
     }
 
     private fun shrink(original: File, thumb: File) {

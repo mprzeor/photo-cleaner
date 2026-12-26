@@ -67,12 +67,14 @@ class ExactReadTest {
         )) {
             assertEquals(authority, listOf("rw"), ExactRead.modesFor(authority))
         }
+        // A file:// address names no provider.
+        assertEquals(listOf("rw"), ExactRead.modesFor(""))
+        assertEquals(listOf("rw"), ExactRead.modesFor(null))
     }
 
     @Test
     fun `a provider elsewhere may still be read read-only`() {
         assertEquals(listOf("rw", "r"), ExactRead.modesFor("com.example.cloud.documents"))
-        assertEquals(listOf("rw", "r"), ExactRead.modesFor(null))
     }
 
     @Test

@@ -1,24 +1,22 @@
 package pl.przeor.photocleaner.timeline
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import pl.przeor.photocleaner.R
-import pl.przeor.photocleaner.timeline.io.FileTimes
+import pl.przeor.photocleaner.files.FileTimes
 import pl.przeor.photocleaner.timeline.meta.DateWriter
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneInfo
 import pl.przeor.photocleaner.timeline.model.ZoneSource
+import java.io.File
 import java.time.ZoneOffset
 
 class UiStateTest {
     private val may1st = 1_714_557_600_000L // 2024-05-01T10:00:00Z
 
     private fun item(name: String, folder: String = "", takenAt: Long? = may1st, zoneOffset: ZoneOffset? = ZoneOffset.ofHours(2)) = MediaItem(
-        uri = Uri.parse("content://docs/$folder/$name"),
-        documentId = "$folder/$name",
-        name = name,
+        file = File("/$folder/$name"),
         folder = folder,
         mime = "image/jpeg",
         size = 1234,
@@ -100,14 +98,12 @@ class UiStateTest {
 
     @Test
     fun `an undo says so when the modification time could not be put back`() {
-        assertEquals(R.string.undo_done_no_file_time, undoneMessage(FileTimes.Result.NO_PERMISSION))
         assertEquals(R.string.undo_done_file_time_failed, undoneMessage(FileTimes.Result.FAILED))
     }
 
     @Test
-    fun `an undo says nothing about a modification time that is back, or that the app cannot set there at all`() {
+    fun `an undo says nothing about a modification time that is back`() {
         assertEquals(R.string.undo_done, undoneMessage(FileTimes.Result.UPDATED))
-        assertEquals(R.string.undo_done, undoneMessage(FileTimes.Result.UNSUPPORTED_LOCATION))
     }
 
     @Test

@@ -1,15 +1,14 @@
 package pl.przeor.photocleaner.geo.model
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MediaFileTest {
     private val photo = MediaFile(
-        uri = Uri.parse("content://docs/IMG_1.jpg"),
-        name = "IMG_1.jpg",
+        file = File("/IMG_1.jpg"),
         folder = "",
         mime = "image/jpeg",
         size = 1234,
@@ -33,14 +32,5 @@ class MediaFileTest {
 
         assertFalse(unread.positionKnown)
         assertEquals(emptySet<Need>(), unread.needs)
-    }
-
-    @Test
-    fun `a file whose position may have been hidden from the scan is left out as well`() {
-        val hidden = photo.copy(positionHidden = true)
-
-        assertFalse(hidden.positionKnown)
-        assertEquals(emptySet<Need>(), hidden.needs)
-        assertFalse("and it has no position to give", hidden.provides(Need.GPS))
     }
 }

@@ -1,13 +1,11 @@
 package pl.przeor.photocleaner.geo.meta
 
-import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
-import pl.przeor.photocleaner.geo.io.MediaAccess
 import pl.przeor.photocleaner.geo.model.DateSource
 import pl.przeor.photocleaner.geo.model.GpsData
+import java.io.File
 
 /** Reads GPS position and capture time from photos (EXIF) and videos (MP4 metadata). */
 object MetadataReader {
@@ -25,22 +23,15 @@ object MetadataReader {
          * Whether the file has a position is then not known – which is not the same as having none.
          */
         val read: Boolean = true,
-        /**
-         * True when the file was read and no position found in it, but through a view that may
-         * have had the position taken out (see [MediaAccess.showsPosition]). Whether the file has
-         * one is then not known either.
-         */
-        val positionHidden: Boolean = false,
     )
 
-    /** What one read gave, and the way the file was opened for it. */
-    private class Found(val gps: GpsData?, val date: Long?, val route: MediaAccess.Route)
+    private class Found(val gps: GpsData?, val date: Long?)
 
-    fun read(context: Context, uri: Uri, name: String, isVideo: Boolean): Meta {
+    fun read(file: File, isVideo: Boolean): Meta {
         val found = try {
-            if (isVideo) readVideo(context, uri) else readImage(context, uri)
+            if (isVideo) readVideo(file) else readImage(file)
         } catch (e: Exception) {
-            Log.w(TAG, "Metadata read failed for $name", e)
+            Log.w(TAG, "Metadata read failed for $file", e)
             null
         }
         val rawGps = found?.gps
@@ -48,25 +39,15 @@ object MetadataReader {
         val read = found != null
         val gpsZero = rawGps?.isZero == true
         val gps = rawGps?.takeUnless { it.isZero }
-        val hidden = found != null && positionHidden(rawGps, MediaAccess.showsPosition(found.route, uri.authority))
-        if (metadataDate != null) return Meta(gps, gpsZero, metadataDate, DateSource.METADATA, read, hidden)
-        Parsers.dateFromFileName(name)?.let { return Meta(gps, gpsZero, it, DateSource.FILE_NAME, read, hidden) }
-        return Meta(gps, gpsZero, null, DateSource.NONE, read, hidden)
+        if (metadataDate != null) return Meta(gps, gpsZero, metadataDate, DateSource.METADATA, read)
+        Parsers.dateFromFileName(file.name)?.let { return Meta(gps, gpsZero, it, DateSource.FILE_NAME, read) }
+        return Meta(gps, gpsZero, null, DateSource.NONE, read)
     }
 
-    /**
-     * True when a read that gave the position [found] says nothing about whether the file has
-     * one: the view it was read through does not show positions ([shown] is false), and what a
-     * position that was taken out leaves is none at all, or `0, 0`. A real position that came
-     * through such a view is the file's own.
-     */
-    internal fun positionHidden(found: GpsData?, shown: Boolean): Boolean = !shown && (found == null || found.isZero)
-
-    private fun readImage(context: Context, uri: Uri): Found =
-        MediaAccess.openForRead(context, uri).use { opened ->
-            val exif = ExifInterface(opened.pfd.fileDescriptor)
-            Found(readGps(exif), readDate(exif), opened.route)
-        }
+    private fun readImage(file: File): Found {
+        val exif = ExifInterface(file)
+        return Found(readGps(exif), readDate(exif))
+    }
 
     /** Raw position from EXIF, including a `0, 0` one (callers decide what to do with it). */
     fun readGps(exif: ExifInterface): GpsData? {
@@ -87,15 +68,14 @@ object MetadataReader {
             exif.getAttribute(ExifInterface.TAG_OFFSET_TIME),
         )
 
-    private fun readVideo(context: Context, uri: Uri): Found {
+    private fun readVideo(file: File): Found {
         val retriever = MediaMetadataRetriever()
         try {
-            MediaAccess.openForRead(context, uri).use { opened ->
-                retriever.setDataSource(opened.pfd.fileDescriptor)
-                val gps = Parsers.parseIso6709(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
-                val date = Parsers.parseVideoDate(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
-                return Found(gps, date, opened.route)
-            }
+            retriever.setDataSource(file.path)
+            return Found(
+                gps = Parsers.parseIso6709(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)),
+                date = Parsers.parseVideoDate(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)),
+            )
         } finally {
             retriever.releaseQuietly()
         }

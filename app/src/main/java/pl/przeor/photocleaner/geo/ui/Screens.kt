@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.UiState
 import pl.przeor.photocleaner.geo.scan.FolderScanner
 
@@ -39,9 +40,7 @@ fun StartScreen(
     state: UiState.Idle,
     onPickFolder: () -> Unit,
     onScan: () -> Unit,
-    onGrantPermission: () -> Unit,
     onDiagnostics: () -> Unit,
-    onVisualDiagnostics: () -> Unit,
     onDismissDiagnostics: () -> Unit,
 ) {
     Column(
@@ -65,7 +64,7 @@ fun StartScreen(
         Spacer(Modifier.height(32.dp))
         Text("Folder:", style = MaterialTheme.typography.labelLarge)
         Text(
-            state.folder?.displayName ?: "not selected",
+            state.folder?.let { PhoneFolder.label(it) } ?: "not selected",
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -77,18 +76,12 @@ fun StartScreen(
         Spacer(Modifier.height(8.dp))
         Button(onClick = onScan, enabled = state.folder != null) { Text("Scan folder") }
 
-        Spacer(Modifier.height(24.dp))
-        PermissionStatus(granted = state.mediaLocationGranted, onGrant = onGrantPermission)
-
         if (state.folder != null) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(24.dp))
             if (state.diagnosing) {
                 BusyIndicator()
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onDiagnostics) { Text("GPS read diagnostics") }
-                    TextButton(onClick = onVisualDiagnostics) { Text("Look diagnostics") }
-                }
+                TextButton(onClick = onDiagnostics) { Text("Look diagnostics") }
             }
         }
         state.notice?.let {
@@ -121,35 +114,13 @@ fun StartScreen(
 }
 
 @Composable
-private fun PermissionStatus(granted: Boolean, onGrant: () -> Unit) {
-    if (granted) {
-        Text(
-            "Access to the location in photos: granted",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    } else {
-        Text(
-            "No permission to read the location in photos. Without it Android may hide the GPS tags " +
-                "and every file will look as if it had none.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(4.dp))
-        OutlinedButton(onClick = onGrant) { Text("Grant permission") }
-    }
-}
-
-@Composable
 fun ScanningScreen(state: UiState.Scanning, onCancel: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Scanning: ${state.folder.displayName}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text("Scanning: ${PhoneFolder.label(state.folder)}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         if (state.total > 0) {
             LinearProgressIndicator(progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth())
@@ -180,13 +151,12 @@ fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onPickFolder: () -> Un
     ) {
         Text("Done", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(4.dp))
-        Text(state.folder.displayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(PhoneFolder.label(state.folder), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
         SummaryRow("Media files in the folder and subfolders", s.files)
         if (s.subfolders > 0) SummaryRow("  subfolders searched", s.subfolders)
         if (s.unreadableFolders > 0) SummaryRow("  subfolders that could not be read", s.unreadableFolders)
         if (s.unread > 0) SummaryRow("  files that could not be read (left out)", s.unread)
-        if (s.hidden > 0) SummaryRow("  files whose location may be hidden from the app (left out)", s.hidden)
         SummaryRow("  without a location (or 0, 0) – to fix", s.withoutGps)
         SummaryRow("Fixed (GPS position written)", s.fixed)
         if (s.manual > 0) SummaryRow("  of which set by hand on the map", s.manual)
@@ -196,30 +166,6 @@ fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onPickFolder: () -> Un
         if (s.withoutGps > 0) {
             SummaryRow("Looks analyzed (thumbnails)", s.analysed)
             SummaryRow(if (s.semanticModel) "  with a neural model embedding" else "  neural model unavailable – colors and layout only", s.embedded)
-        }
-        if (s.hidden > 0) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                (if (s.hidden == 1) "1 file" else "${s.hidden} files") +
-                    " could only be opened read-only, and Android may hide the location in a file opened that way. " +
-                    "Whether they have one is not known, so they were left out. " +
-                    (if (state.mediaLocationGranted) "Scan again; if it stays so, run “GPS read diagnostics” on the start screen."
-                    else "Grant the app the permission to read the location in photos (start screen) and scan again."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-        if (s.files > 0 && s.withoutGps == s.files) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "No file in the folder has a location. If the photos certainly have one, " +
-                    (if (state.mediaLocationGranted) "run “GPS read diagnostics” on the start screen."
-                    else "grant the app the permission to read the location in photos (start screen) and scan again."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-            )
         }
         state.lastResult?.let {
             Spacer(Modifier.height(16.dp))

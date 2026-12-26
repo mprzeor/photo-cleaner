@@ -1,8 +1,6 @@
 package pl.przeor.photocleaner.ui.results
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,7 +47,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,7 +79,6 @@ private val ViewerStateSaver = Saver<ViewerState?, ArrayList<String>>(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
     val groups by vm.groups.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val computing by vm.computing.collectAsStateWithLifecycle()
@@ -109,25 +105,6 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         vm.trashRequests.collect { sender ->
             trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-        }
-    }
-
-    var photoAwaitingPermission by remember { mutableStateOf<ImageFeatures?>(null) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val photo = photoAwaitingPermission
-        photoAwaitingPermission = null
-        if (granted && photo != null) vm.requestTrash(photo) else vm.notifyTrashPermissionDenied()
-    }
-
-    val onMoveToTrash: (ImageFeatures) -> Unit = { photo ->
-        val permission = Manifest.permission.READ_MEDIA_IMAGES
-        if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
-            vm.requestTrash(photo)
-        } else {
-            photoAwaitingPermission = photo
-            permissionLauncher.launch(permission)
         }
     }
 
@@ -207,7 +184,7 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
                 group = group,
                 initialKey = vs.initialKey,
                 snackbarHostState = snackbarHostState,
-                onMoveToTrash = onMoveToTrash,
+                onMoveToTrash = vm::requestTrash,
                 onDismiss = { viewerState = null },
             )
         }

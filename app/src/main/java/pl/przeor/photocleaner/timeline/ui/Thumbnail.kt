@@ -27,10 +27,10 @@ fun Thumbnail(
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val context = LocalContext.current
-    val request = remember(item.uri, item.lastModified, sizePx) {
+    val request = remember(item.file, item.lastModified, sizePx) {
         val cacheKey = "${item.key}@${item.lastModified}@$sizePx"
         ImageRequest.Builder(context)
-            .data(item.uri)
+            .data(item.file)
             .size(sizePx)
             .memoryCacheKey(cacheKey)
             .crossfade(true)

@@ -2,6 +2,18 @@
 <resources>
     <string name="app_name">Photo Cleaner</string>
 
+    <!-- Asked for before the start screen, once. -->
+    <string name="access_all_files">Photo Cleaner reads and changes photos and videos right in the folders of this phone. For that it needs access to all files: tap the button, turn the switch on and come back.</string>
+    <string name="access_all_files_allow">Allow access to all files</string>
+    <string name="access_media">It also needs access to photos and videos. Without it Android hides from the app where they were taken.</string>
+    <string name="access_media_allow">Allow photos and videos</string>
+    <string name="access_media_refused">Without this the app would take every photo for one without a location. If Android does not ask any more, open the settings of the app and allow all photos and videos there.</string>
+    <string name="access_settings">Open the settings of the app</string>
+
+    <!-- The folder picker -->
+    <string name="folder_shortcut">This folder was opened through a shortcut. Choose it again through the phone’s storage: open the menu of the folder picker and tap the name of the phone.</string>
+    <string name="ok">OK</string>
+
     <!-- Start screen and the titles of the four functions. -->
     <string name="start_prompt">What would you like to do?</string>
     <string name="function_duplicates">Duplicates</string>
@@ -30,11 +42,7 @@
 
     <!-- Thumbnails -->
     <string name="thumbnails_about">Choose a folder whose name begins with a year, for example “2026.12 Dubai”. Copies of its photos, at most 2048 pixels wide or high, go to Photos/2026/2026.12 Dubai. The originals are not changed. Videos and subfolders are left out.</string>
-    <string name="thumbnails_all_files">To create the folder Photos and keep the time of each file, the app needs access to all files.</string>
-    <string name="thumbnails_allow">Allow access</string>
-    <string name="thumbnails_location_refused">Without access to photos and their location the copies would lose it. Allow “Photos and videos” for this app in the phone’s settings.</string>
     <string name="thumbnails_no_year">The name of the folder “%1$s” does not begin with a year, so there is no telling where its thumbnails go.</string>
-    <string name="thumbnails_shortcut">This folder was opened through a shortcut. Choose it again through the phone’s storage: open the menu of the folder picker and tap the name of the phone.</string>
     <string name="thumbnails_own_folder">This is a folder with thumbnails. Choose the one with the originals.</string>
     <string name="thumbnails_same_name">another photo here has the same name with a different ending, and the thumbnail is of that one</string>
     <string name="thumbnails_stop">Stop</string>

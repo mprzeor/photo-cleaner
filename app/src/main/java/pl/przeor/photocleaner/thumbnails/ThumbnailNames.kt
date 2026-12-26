@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.thumbnails
 
-import pl.przeor.photocleaner.timeline.scan.MediaTypes
+import pl.przeor.photocleaner.files.MediaTypes
 import kotlin.math.roundToInt
 
 /** Which files get a thumbnail, what it is called, where it goes and how big it is. */

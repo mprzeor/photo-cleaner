@@ -1,10 +1,10 @@
 package pl.przeor.photocleaner.timeline.model
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -13,9 +13,7 @@ class MediaItemTest {
     private val warsaw: ZoneId = ZoneId.of("Europe/Warsaw")
 
     private val undated = MediaItem(
-        uri = Uri.parse("content://docs/IMG-1.jpg"),
-        documentId = "IMG-1.jpg",
-        name = "IMG-1.jpg",
+        file = File("/IMG-1.jpg"),
         folder = "trip",
         mime = "image/jpeg",
         size = 1234,
@@ -90,6 +88,6 @@ class MediaItemTest {
         assertEquals("no date in the metadata, whatever its name says", null, undated.cameraName(warsaw))
         // Never one named by the camera, also when the date differs: a name that is given up is
         // then never one this app gives to another file.
-        assertEquals(null, dated.copy(name = "20240501_120001.jpg").cameraName(warsaw))
+        assertEquals(null, dated.copy(file = File("20240501_120001.jpg")).cameraName(warsaw))
     }
 }

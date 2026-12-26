@@ -1,16 +1,16 @@
 package pl.przeor.photocleaner.data.prefs
 
 import android.content.Context
-import android.net.Uri
 import androidx.core.content.edit
 import pl.przeor.photocleaner.analysis.MatchSettings
+import java.io.File
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("photocleaner_prefs", Context.MODE_PRIVATE)
 
-    var folderUri: Uri?
-        get() = prefs.getString(KEY_FOLDER, null)?.let(Uri::parse)
-        set(value) = prefs.edit { putString(KEY_FOLDER, value?.toString()) }
+    var folder: File?
+        get() = prefs.getString(KEY_FOLDER, null)?.let(::File)?.takeIf { it.isDirectory }
+        set(value) = prefs.edit { putString(KEY_FOLDER, value?.path) }
 
     var recursive: Boolean
         get() = prefs.getBoolean(KEY_RECURSIVE, true)
@@ -54,7 +54,7 @@ class SettingsStore(context: Context) {
     }
 
     private companion object {
-        const val KEY_FOLDER = "folder_uri"
+        const val KEY_FOLDER = "folder_path"
         const val KEY_RECURSIVE = "recursive"
     }
 }

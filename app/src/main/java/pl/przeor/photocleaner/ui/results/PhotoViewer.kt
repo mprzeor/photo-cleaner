@@ -223,7 +223,7 @@ private fun ZoomablePhoto(photo: ImageFeatures, isCurrent: Boolean) {
             .transformable(state = transformState, canPan = { scale > 1f }),
     ) {
         AsyncImage(
-            model = photo.uri,
+            model = photo.file,
             contentDescription = photo.name,
             contentScale = ContentScale.Fit,
             modifier = Modifier

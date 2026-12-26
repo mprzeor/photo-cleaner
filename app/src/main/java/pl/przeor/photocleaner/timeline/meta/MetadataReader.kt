@@ -1,13 +1,12 @@
 package pl.przeor.photocleaner.timeline.meta
 
-import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.timeline.model.CameraInfo
-import pl.przeor.photocleaner.timeline.scan.MediaTypes
+import java.io.File
 import java.io.IOException
 import java.time.ZoneOffset
 
@@ -45,32 +44,29 @@ object MetadataReader {
     )
 
     /**
-     * Capture date and camera of the file. [FileMetadata.UNREAD] when the file could not be opened
-     * (the storage is away, the provider is busy); a file that opens and says nothing gives an
-     * empty result that counts as read.
+     * Capture date and camera of the file. [FileMetadata.UNREAD] when the file could not be opened;
+     * a file that opens and says nothing gives an empty result that counts as read.
      */
-    fun readMetadata(context: Context, uri: Uri, name: String, mime: String, isVideo: Boolean): FileMetadata = try {
-        if (isVideo) readVideo(context, uri, name, mime) else readImage(context, uri)
+    fun readMetadata(file: File, mime: String, isVideo: Boolean): FileMetadata = try {
+        if (isVideo) readVideo(file, mime) else readImage(file)
     } catch (e: Exception) {
-        Log.w(TAG, "Metadata read failed for $name", e)
+        Log.w(TAG, "Metadata read failed for $file", e)
         FileMetadata.UNREAD
     }
 
-    private fun open(context: Context, uri: Uri): ParcelFileDescriptor =
-        context.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("Cannot open the file")
+    private fun open(file: File): ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
 
-    private fun readImage(context: Context, uri: Uri): FileMetadata =
-        open(context, uri).use { pfd ->
-            val exif = ExifInterface(pfd.fileDescriptor)
-            FileMetadata(
-                captureDate = readDate(exif),
-                camera = CameraInfo(
-                    make = exif.getAttribute(ExifInterface.TAG_MAKE).clean(),
-                    model = exif.getAttribute(ExifInterface.TAG_MODEL).clean(),
-                    software = exif.getAttribute(ExifInterface.TAG_SOFTWARE).clean(),
-                ),
-            )
-        }
+    private fun readImage(file: File): FileMetadata {
+        val exif = ExifInterface(file)
+        return FileMetadata(
+            captureDate = readDate(exif),
+            camera = CameraInfo(
+                make = exif.getAttribute(ExifInterface.TAG_MAKE).clean(),
+                model = exif.getAttribute(ExifInterface.TAG_MODEL).clean(),
+                software = exif.getAttribute(ExifInterface.TAG_SOFTWARE).clean(),
+            ),
+        )
+    }
 
     private fun String?.clean(): String? = this?.trim()?.trimEnd('\u0000')?.takeIf { it.isNotEmpty() }
 
@@ -83,15 +79,15 @@ object MetadataReader {
         return null
     }
 
-    private fun readVideo(context: Context, uri: Uri, name: String, mime: String): FileMetadata {
+    private fun readVideo(file: File, mime: String): FileMetadata {
         var date: CaptureDate? = null
         var info: CameraInfo? = null
         var parsed = false
-        if (MediaTypes.isIsoBmff(name, mime)) {
+        if (MediaTypes.isIsoBmff(mime)) {
             // A file that does not open is a failed read, and the caller hears of it; so is one
             // that the storage stops handing over half-way. Headers this parser cannot make sense
             // of are not: the retriever below gets its turn.
-            open(context, uri).asReadOnlyTarget().use { opened ->
+            open(file).asReadOnlyTarget().use { opened ->
                 val target = ReadWatch(opened)
                 try {
                     val loaded = Mp4Atoms.load(target)
@@ -104,13 +100,13 @@ object MetadataReader {
                         info = Mp4Metadata.from(loaded.moov, loaded.topLevelTypes, Mp4Metadata.readTrailer(target))
                     }
                 } catch (e: Exception) {
-                    Log.d(TAG, "moov read failed for $name: $e")
+                    Log.d(TAG, "moov read failed for $file: $e")
                 }
                 target.failure?.let { throw it }
             }
         }
         if (date == null) {
-            val retrieved = readWithRetriever(context, uri)
+            val retrieved = readWithRetriever(file)
             if (!wasRead(parsed, retrieved.opened)) throw IOException("Neither the header nor the system's reader could make anything of the video")
             date = retrieved.date?.let { CaptureDate(it, null) }
         }
@@ -119,30 +115,29 @@ object MetadataReader {
 
     /**
      * Whether a video that gave no date was read at all: its header was understood ([parsed]), or
-     * the system's reader could at least open it ([retrieverOpened]). When neither got anywhere –
-     * a provider that hands out something that cannot be read, say – nothing is known about the
-     * file, which is not the same as knowing that it has no date.
+     * the system's reader could at least open it ([retrieverOpened]). When neither got anywhere,
+     * nothing is known about the file, which is not the same as knowing that it has no date.
      */
     internal fun wasRead(parsed: Boolean, retrieverOpened: Boolean): Boolean = parsed || retrieverOpened
 
     /** What the system's reader made of a video: whether it could open it, and the date it then gave. */
     private class Retrieved(val opened: Boolean, val date: Long?)
 
-    private fun readWithRetriever(context: Context, uri: Uri): Retrieved {
+    private fun readWithRetriever(file: File): Retrieved {
         val retriever = MediaMetadataRetriever()
         try {
-            return open(context, uri).use { pfd ->
+            return open(file).use { pfd ->
                 try {
                     retriever.setDataSource(pfd.fileDescriptor)
                 } catch (e: RuntimeException) {
-                    Log.d(TAG, "The retriever cannot open $uri: $e")
+                    Log.d(TAG, "The retriever cannot open $file: $e")
                     return@use Retrieved(opened = false, date = null)
                 }
                 val date = try {
                     Parsers.parseVideoDate(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
                 } catch (e: RuntimeException) {
                     // Opened, and then no date to be had from it: the file was read, it just gives none.
-                    Log.d(TAG, "The retriever gives no date for $uri: $e")
+                    Log.d(TAG, "The retriever gives no date for $file: $e")
                     null
                 }
                 Retrieved(opened = true, date = date)

@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.analysis
 
-import android.net.Uri
+import java.io.File
 
 /**
  * Everything the matcher needs to know about one photo. Produced once per scan (expensive:
@@ -8,11 +8,7 @@ import android.net.Uri
  * requires re-processing the image.
  */
 class ImageFeatures(
-    /** `<authority>|<documentId>`, the same whichever parent folder is picked. */
-    val key: String,
-    /** URI valid for the folder grant of the *current* session. Used for thumbnails / deletion. */
-    val uri: Uri,
-    val name: String,
+    val file: File,
     val size: Long,
     val lastModified: Long,
     val width: Int,
@@ -27,6 +23,8 @@ class ImageFeatures(
     /** EXIF DateTimeOriginal in millis, if present. */
     val takenAt: Long?,
 ) {
+    val key: String get() = file.path
+    val name: String get() = file.name
     val effectiveTime: Long get() = takenAt ?: lastModified
     val hasLocation: Boolean get() = latitude != null && longitude != null
     val pixels: Long get() = width.toLong() * height

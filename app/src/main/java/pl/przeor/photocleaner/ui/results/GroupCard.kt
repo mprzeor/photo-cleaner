@@ -82,7 +82,7 @@ private fun PhotoTile(
                 .clickable(onClick = onClick),
         ) {
             AsyncImage(
-                model = photo.uri,
+                model = photo.file,
                 contentDescription = photo.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

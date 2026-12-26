@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.timeline.model
 
-import pl.przeor.photocleaner.timeline.scan.MediaTypes
+import pl.przeor.photocleaner.files.MediaTypes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

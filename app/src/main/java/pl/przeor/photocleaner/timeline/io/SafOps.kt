@@ -7,85 +7,16 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.system.Os
 import android.system.OsConstants
-import pl.przeor.photocleaner.di.FolderListing
+import pl.przeor.photocleaner.files.fileOrNull
+import pl.przeor.photocleaner.files.openExisting
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 
-/** Thin wrappers over DocumentsContract for the folder picked with ACTION_OPEN_DOCUMENT_TREE. */
+/** Reading and writing a whole file by its address, for the code that writes. */
 object SafOps {
-
-    data class ChildDoc(
-        val uri: Uri,
-        val documentId: String,
-        val name: String,
-        val mime: String,
-        val size: Long,
-        val lastModified: Long,
-    ) {
-        val isDirectory: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
-    }
-
-    private val PROJECTION = arrayOf(
-        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        DocumentsContract.Document.COLUMN_MIME_TYPE,
-        DocumentsContract.Document.COLUMN_SIZE,
-        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-    )
-
-    /** Human-readable folder name, e.g. `Internal storage/DCIM/Camera`. */
-    fun displayName(treeUri: Uri): String {
-        val id = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return treeUri.toString()
-        val volume = id.substringBefore(':')
-        val path = id.substringAfter(':', "")
-        val volumeName = if (volume == PRIMARY_VOLUME) "Internal storage" else volume
-        return if (path.isEmpty()) volumeName else "$volumeName/$path"
-    }
-
-    /**
-     * Direct children of the document [parentDocumentId] inside the tree [treeUri], all of them
-     * (see [FolderListing]). [checkActive] runs before each question and each wait while the
-     * folder is still loading.
-     */
-    fun listChildren(resolver: ContentResolver, treeUri: Uri, parentDocumentId: String, checkActive: () -> Unit = {}): List<ChildDoc> {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
-        return FolderListing.whole({ FolderListing.ask(resolver, childrenUri, PROJECTION) { readRow(treeUri, it) } }, checkActive)
-    }
-
-    /** Fresh size / modification time of one document, e.g. after it has been rewritten. */
-    fun queryDocument(resolver: ContentResolver, treeUri: Uri, documentUri: Uri): ChildDoc? =
-        resolver.query(documentUri, PROJECTION, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) readRow(treeUri, cursor) else null
-        }
-
-    class NameTakenException(name: String) : IOException("This folder already has a file named $name")
-
-    /**
-     * Gives the document the name [newName] and returns it as it then is. The phone's storage
-     * never overwrites a file: when the name is taken, it adds a number to it. The document then
-     * gets its old name back, and this throws.
-     */
-    fun rename(resolver: ContentResolver, treeUri: Uri, document: Uri, oldName: String, newName: String): ChildDoc {
-        // On the phone's storage an id is a path, so it tells where a file of the new name would be.
-        val wanted = DocumentsContract.getDocumentId(document).removeSuffix(oldName) + newName
-        val inTheWay = runCatching { queryDocument(resolver, treeUri, DocumentsContract.buildDocumentUriUsingTree(treeUri, wanted)) }
-        if (inTheWay.getOrNull() != null) throw NameTakenException(newName)
-        return renameExactly(document, oldName, newName) { uri, name ->
-            DocumentsContract.renameDocument(resolver, uri, name)?.let { queryDocument(resolver, treeUri, it) }
-                ?: throw IOException("The storage did not rename the file")
-        }
-    }
-
-    /** [rename], with [give] having the storage rename a document. */
-    internal fun renameExactly(document: Uri, oldName: String, newName: String, give: (Uri, String) -> ChildDoc): ChildDoc {
-        val renamed = give(document, newName)
-        if (renamed.name == newName) return renamed
-        val _ = give(renamed.uri, oldName)
-        throw NameTakenException(newName)
-    }
 
     /**
      * True only when the document is known to be gone: its provider says so, while the place it
@@ -95,6 +26,7 @@ object SafOps {
      * is back.
      */
     fun isGone(context: Context, uri: Uri): Boolean = try {
+        uri.fileOrNull()?.let { return !it.exists() && it.parentFile?.isDirectory == true }
         val resolver = context.contentResolver
         Presence.isGone(
             local = Presence.isLocal(uri.authority),
@@ -125,24 +57,9 @@ object SafOps {
     private fun pickedFolderOf(uri: Uri): Uri? =
         runCatching { DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) }.getOrNull()
 
-    private const val PRIMARY_VOLUME = "primary"
-
-    private fun readRow(treeUri: Uri, cursor: android.database.Cursor): ChildDoc? {
-        val documentId = cursor.getString(0) ?: return null
-        val name = cursor.getString(1) ?: return null
-        return ChildDoc(
-            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
-            documentId = documentId,
-            name = name,
-            mime = cursor.getString(2) ?: "",
-            size = if (cursor.isNull(3)) 0L else cursor.getLong(3),
-            lastModified = if (cursor.isNull(4)) 0L else cursor.getLong(4),
-        )
-    }
-
     /** A descriptor that reads the document's bytes exactly as they are stored (see [ExactRead]). */
     private fun openExact(resolver: ContentResolver, uri: Uri): ParcelFileDescriptor =
-        ExactRead.open(ExactRead.modesFor(uri.authority)) { mode -> resolver.openFileDescriptor(uri, mode) }
+        ExactRead.open(ExactRead.modesFor(uri.authority)) { mode -> resolver.openExisting(uri, mode) }
 
     /**
      * Hands [read] the document's bytes exactly as they are stored, and returns what it makes of
@@ -190,7 +107,7 @@ object SafOps {
      */
     fun writeFromFile(resolver: ContentResolver, target: Uri, source: File) {
         val pfd = ExactRead.open(ExactRead.REPLACING_MODES, "Cannot open the file for writing") { mode ->
-            resolver.openFileDescriptor(target, mode)
+            resolver.openExisting(target, mode)
         }
         pfd.use {
             // A provider without random access hands out a pipe. It cannot be cut to length or
