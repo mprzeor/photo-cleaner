@@ -56,9 +56,6 @@ fun ConfirmDateChangeDialog(
     /** The zones of the files on the timeline: a video without a zone of its own borrows one of them at its new date. */
     zones: ZoneResolver,
     saving: Boolean,
-    /** Whether the file's modification time can be set too (needs "all files access"). */
-    fileTimeAllowed: Boolean,
-    onRequestFileTimeAccess: () -> Unit,
     /** The instant to write and the zone it is shown in; the zone can differ from the one proposed for a file that borrows it. */
     onConfirm: (finalTime: Long, zone: ZoneId) -> Unit,
     onDismiss: () -> Unit,
@@ -195,18 +192,12 @@ fun ConfirmDateChangeDialog(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Text(
-                                text = stringResource(if (fileTimeAllowed) R.string.file_time_allowed else R.string.file_time_denied),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (!fileTimeAllowed) {
-                                TextButton(onClick = onRequestFileTimeAccess, enabled = !saving) {
-                                    Text(stringResource(R.string.file_time_grant))
-                                }
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.file_time_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
                     }
                 }
             }

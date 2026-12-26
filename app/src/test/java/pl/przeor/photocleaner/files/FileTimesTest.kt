@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.timeline.io
+package pl.przeor.photocleaner.files
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

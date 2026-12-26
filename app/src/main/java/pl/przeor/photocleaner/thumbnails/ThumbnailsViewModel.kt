@@ -1,9 +1,7 @@
 package pl.przeor.photocleaner.thumbnails
 
 import android.app.Application
-import android.net.Uri
 import android.os.Environment
-import android.provider.DocumentsContract
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,10 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
-import pl.przeor.photocleaner.geo.io.TreeWalker
-import pl.przeor.photocleaner.timeline.io.FileTimes
-import pl.przeor.photocleaner.timeline.io.SafOps
-import pl.przeor.photocleaner.timeline.scan.MediaTypes
+import pl.przeor.photocleaner.files.MediaTypes
+import pl.przeor.photocleaner.files.PhoneFolder
 import java.io.File
 import java.io.IOException
 
@@ -51,21 +47,16 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
     private var job: Job? = null
 
     /** Makes a thumbnail of every photo that is directly in the picked [folder]. */
-    fun start(folder: Uri) {
+    fun start(folder: File) {
         if (_state.value.running) return
-        val path = FileTimes.pathFor(app, DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder)))
-        if (path == null) { // picked through a shortcut such as Downloads, which gives neither the name nor the location of photos
-            _state.value = ThumbnailsState(error = app.getString(R.string.thumbnails_shortcut))
-            return
-        }
-        val name = path.name
+        val name = folder.name
         val target = ThumbnailNames.targetOf(name)
         if (target == null) {
             _state.value = ThumbnailsState(error = app.getString(R.string.thumbnails_no_year, name))
             return
         }
         val directory = File(Environment.getExternalStorageDirectory(), target)
-        if (path == directory) {
+        if (folder == directory) {
             _state.value = ThumbnailsState(error = app.getString(R.string.thumbnails_own_folder))
             return
         }
@@ -74,10 +65,8 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 (app as PhotoCleanerApp).container.startupRecovery.await() // no file is read half-written
                 val (raw, photos) = withContext(Dispatchers.IO) {
-                    SafOps.listChildren(app.contentResolver, folder, DocumentsContract.getTreeDocumentId(folder)) { ensureActive() }
-                        // A photo in the system Trash stays in its folder under a hidden name.
-                        .filter { !it.isDirectory && !TreeWalker.isHidden(it.name) }
-                        .filter { !MediaTypes.isVideo(it.name, it.mime) && MediaTypes.isImage(it.name, it.mime) }
+                    PhoneFolder.list(folder, subfolders = false) { ensureActive() }.files.map { it.file }
+                        .filter { MediaTypes.isImage(it.name) }
                         .partition { ThumbnailNames.isRaw(it.name) }
                 }
                 _state.update { it.copy(total = photos.size, raw = raw.size) }

@@ -1,8 +1,7 @@
 package pl.przeor.photocleaner.data.media
 
-import android.content.ContentResolver
-import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import java.io.File
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -13,12 +12,10 @@ object ExifReader {
 
     private val EMPTY = Meta(null, null, null)
 
-    fun read(resolver: ContentResolver, uri: Uri): Meta = try {
-        resolver.openInputStream(uri)?.use { stream ->
-            val exif = ExifInterface(stream)
-            val latLong = exif.latLong
-            Meta(latLong?.getOrNull(0), latLong?.getOrNull(1), takenAt(exif::getAttribute))
-        } ?: EMPTY
+    fun read(file: File): Meta = try {
+        val exif = ExifInterface(file)
+        val latLong = exif.latLong
+        Meta(latLong?.getOrNull(0), latLong?.getOrNull(1), takenAt(exif::getAttribute))
     } catch (e: Exception) {
         EMPTY
     }

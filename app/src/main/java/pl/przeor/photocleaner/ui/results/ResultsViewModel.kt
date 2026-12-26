@@ -10,8 +10,8 @@ import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.DuplicateGrouper
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.analysis.MatchSettings
-import pl.przeor.photocleaner.data.media.SystemTrash
 import pl.przeor.photocleaner.di.AppContainer
+import pl.przeor.photocleaner.files.MediaLibrary
 import pl.przeor.photocleaner.processing.ScanState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -98,14 +98,14 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
      * emits the confirmation dialog for the screen to launch. The photo is only
      * removed from the results once the user confirms ([onTrashResult]).
      *
-     * The scan works on SAF document URIs, but the Trash only exists in MediaStore. The photo
-     * is looked up there by the path of its file and by nothing else ([SystemTrash.mediaUriOf]):
-     * a photo that cannot be found for certain is not moved.
+     * The Trash only exists in MediaStore. The photo is looked up there by the path of its file
+     * and by nothing else ([MediaLibrary.uriOf]): a photo that cannot be found for certain is
+     * not moved.
      */
     fun requestTrash(photo: ImageFeatures) {
         viewModelScope.launch {
             try {
-                val mediaUri = withContext(Dispatchers.IO) { SystemTrash.mediaUriOf(container.contentResolver, photo.key) }
+                val mediaUri = withContext(Dispatchers.IO) { MediaLibrary.uriOf(container.contentResolver, photo.file) }
                 if (mediaUri == null) {
                     _messages.tryEmit("This photo is not in the media library, so it cannot be moved to the Trash")
                     return@launch
@@ -135,7 +135,7 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
             // The dialog's result code is not reliable on every OEM, so ask
             // MediaStore whether the photo really is in the Trash now.
             val trashed = withContext(Dispatchers.IO) {
-                uri?.let { SystemTrash.isTrashed(container.contentResolver, it) }
+                uri?.let { MediaLibrary.isTrashed(container.contentResolver, it) }
             } ?: confirmed
             if (trashed) {
                 engine.removeFeatures(setOf(key))
@@ -144,10 +144,6 @@ class ResultsViewModel(private val container: AppContainer) : ViewModel() {
                 _messages.tryEmit("The system did not move the photo to the Trash")
             }
         }
-    }
-
-    fun notifyTrashPermissionDenied() {
-        _messages.tryEmit("Photo access permission is needed to move photos to the Trash")
     }
 
     private companion object {

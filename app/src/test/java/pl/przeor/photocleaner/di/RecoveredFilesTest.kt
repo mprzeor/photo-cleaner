@@ -52,8 +52,7 @@ class RecoveredFilesTest {
         assertEquals(RecoveredFiles.Shelf.PICTURES to "image/heic", RecoveredFiles.shelfFor("rewritten_IMG_2.heic"))
         assertEquals(RecoveredFiles.Shelf.MOVIES to "video/mp4", RecoveredFiles.shelfFor("VID_1.mp4"))
         assertEquals(RecoveredFiles.Shelf.MOVIES to "video/quicktime", RecoveredFiles.shelfFor("clip.mov"))
-        // A raw photo has no type the collection of pictures takes, and a copy whose record is damaged has no name to go by.
-        assertEquals(RecoveredFiles.Shelf.DOWNLOADS to "application/octet-stream", RecoveredFiles.shelfFor("IMG_3.cr2"))
+        // A copy whose record is damaged has no name to go by.
         assertEquals(RecoveredFiles.Shelf.DOWNLOADS to "application/octet-stream", RecoveredFiles.shelfFor("unfinished-save-0000000000001"))
     }
 

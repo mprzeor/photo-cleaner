@@ -1,6 +1,7 @@
 package pl.przeor.photocleaner.timeline.model
 
 import android.net.Uri
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -10,9 +11,7 @@ enum class DateSource { METADATA, FILE_NAME, FILE_MODIFIED }
 
 /** A photo or video found in the selected folder, with the dates we care about. */
 data class MediaItem(
-    val uri: Uri,
-    val documentId: String,
-    val name: String,
+    val file: File,
     /** Sub-folder relative to the picked folder, empty for files directly inside it. */
     val folder: String,
     val mime: String,
@@ -36,7 +35,12 @@ data class MediaItem(
      */
     val metadataRead: Boolean = true,
 ) {
-    val key: String get() = uri.toString()
+    val key: String get() = file.path
+
+    val name: String get() = file.name
+
+    /** For the code that writes, which goes by addresses. */
+    val uri: Uri get() = Uri.fromFile(file)
 
     val hasMetadataDate: Boolean get() = takenAt != null
 

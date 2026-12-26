@@ -1,9 +1,6 @@
 package pl.przeor.photocleaner.geo.meta
 
-import android.content.Context
-import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
-import pl.przeor.photocleaner.geo.io.MediaAccess
 import pl.przeor.photocleaner.geo.model.GpsData
 import java.io.File
 import java.io.IOException
@@ -30,8 +27,8 @@ object ExifWriter {
     )
 
     /** Raw tag values of a source photo, so they can be copied verbatim (keeps the full precision). */
-    fun readTags(context: Context, uri: Uri, tags: List<String>): Map<String, String> {
-        val exif = MediaAccess.openForRead(context, uri).use { ExifInterface(it.pfd.fileDescriptor) }
+    fun readTags(file: File, tags: List<String>): Map<String, String> {
+        val exif = ExifInterface(file)
         return tags.mapNotNull { tag -> exif.getAttribute(tag)?.let { tag to it } }.toMap()
     }
 

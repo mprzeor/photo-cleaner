@@ -1,6 +1,5 @@
 package pl.przeor.photocleaner.timeline.meta
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -81,9 +80,7 @@ class DateWriterUndoTest {
     private val tokyo: ZoneId = ZoneId.of("Asia/Tokyo")
 
     private val photo = MediaItem(
-        uri = Uri.parse("content://docs/IMG_1.jpg"),
-        documentId = "IMG_1.jpg",
-        name = "IMG_1.jpg",
+        file = File("/IMG_1.jpg"),
         folder = "",
         mime = "image/jpeg",
         size = 1234,
@@ -92,7 +89,7 @@ class DateWriterUndoTest {
         takenAt = may1,
         nameDate = null,
     )
-    private val video = photo.copy(name = "VID_1.mp4", mime = "video/mp4", isVideo = true)
+    private val video = photo.copy(file = File("VID_1.mp4"), mime = "video/mp4", isVideo = true)
 
     /** What the file gave once the write was in it, read on a device in Warsaw. */
     private fun left(epochMillis: Long = may1, offset: ZoneOffset? = plus2) = DateWriter.DateLeft(CaptureDate(epochMillis, offset), warsaw)

@@ -21,34 +21,17 @@ metadata in place.
 
 ## How it works
 
-1. **Choose folder** – the system folder picker (Storage Access Framework). The grant is
-   remembered between runs; the app needs no access to the whole storage.
+1. **Choose folder** – a folder of the phone's own storage. The app remembers it between runs.
 2. **Scan folder** – the app lists the media files in the picked folder and in all its
    subfolders, however deep. Hidden folders (the name starts with a dot, e.g. `.thumbnails`) are
-   not searched; a subfolder that cannot be read is left out and counted in the summary. A folder
-   its provider is still loading (a cloud drive then answers at once with the part of the listing
-   it already has) is not taken for the whole: the app asks for it again until the listing is
-   complete, for at most 30 seconds from the first question – the time the provider takes over
-   its answers counts too (`di/FolderListing`). A folder that did not load in that time, or whose
-   listing came with a provider error, counts as one that cannot be read – not as a folder with
-   fewer files. A scan the user cancels (and diagnostics cut short by a change of folder or a new
-   scan) then stops asking and waiting: cancellation is checked before each folder, before each
-   question to the provider and before each wait. A folder or a file the provider shows in two
-   places counts once. A new scan first releases the results of the previous one (the files with
-   their visual signatures), so that two sets are not held in memory at once. From each file the
-   app reads the GPS position and the capture date (EXIF for photos, MP4 metadata for videos).
-   The position `0, 0` is treated as none. A file whose metadata could not be read (it did not
-   open, the storage failed) is not the same as a file without a position: it is not known
-   whether it has one. Such a file does not go into the queue – a write could replace a position
-   nobody has seen – and is not proposed as a source; the summary says how many there were.
-   The same goes for a file that could only be read in a way in which Android may hide the
-   position: a read-only open of a file on the phone's own storage, when
-   neither opening the original through MediaStore nor opening it for reading and writing
-   worked. If such a read found no position (or found `0, 0`), it is not known whether the file
-   has none – so it does not go into the queue either and is counted separately in the summary,
-   with a hint on what to do (`MediaAccess.showsPosition`). A real position read this way is
-   taken as usual, and a file of a cloud provider that offers read-only access alone is read as
-   before.
+   not searched; a subfolder that cannot be read is left out and counted in the summary. A new
+   scan first releases the results of the previous one (the files with their visual signatures),
+   so that two sets are not held in memory at once. From each file the app reads the GPS position
+   and the capture date (EXIF for photos, MP4 metadata for videos). The position `0, 0` is treated
+   as none. A file whose metadata could not be read is not the same as a file without a position:
+   it is not known whether it has one. Such a file does not go into the queue – a write could
+   replace a position nobody has seen – and is not proposed as a source; the summary says how many
+   there were.
    The date serves only for matching by time and for display on the review screen: it is taken
    from the metadata and, when there is none, from the file name (`yyyyMMdd_HHmmss`). The app
    never writes it.
@@ -117,9 +100,8 @@ metadata in place.
 
 The comparison is **computed entirely on the device**, needs no internet connection and consists
 of two engines (the usage statistics the MediaPipe library sends by default are switched off –
-see [Network access](#network-access)). Both get the same thumbnail (the document provider's
-preview, if need be the decoded image or the video frame at 10 % of the length), no larger than
-512 px.
+see [Network access](#network-access)). Both get the same thumbnail (the one stored in the photo,
+the photo decoded small, or the video frame at 10 % of the length), no larger than 512 px.
 
 ### Engine 1 – neural model (MediaPipe Image Embedder)
 
@@ -143,11 +125,11 @@ cannot do.
   colors and layout only") and the description of a proposal show it.
 * The **"Look diagnostics"** button on the first Geo screen analyses a sample of files (up to
   6 photos and 2 videos) exactly as the scan does and prints: whether the model loaded and how
-  long that took, where the preview of each file came from (provider thumbnail, ImageDecoder,
-  video frame) and how long that took,
+  long that took, how long the preview of each file took,
   and for each pair the raw cosine of the embeddings, the model's score after rescaling, the
   classic score and the combined one. The text can be selected and copied – it is the data for
-  tuning the thresholds.
+  tuning the thresholds. The report belongs to the folder it was made for: picking another folder
+  or starting a scan cuts it short, and one that would arrive late is not shown.
 
 ### Engine 2 – classic image descriptors
 
@@ -180,20 +162,11 @@ scan longer (tens of milliseconds per photo, more for a video; the model compute
 time) and is skipped when the folder has nothing to fix. Files that cannot be previewed simply
 take no part in this level.
 
-## Reading the location and permissions
+## Reading the location
 
-Android **hides (redacts) the location** in files handed to apps without the
-`ACCESS_MEDIA_LOCATION` permission, and this also applies to files opened read-only through a
-folder pick (SAF). Without the permission every file looks as if it had no GPS. That is why the app:
-
-* asks on the first scan for access to photos and videos and to the location in media (the first
-  Geo screen shows the state of the permission and lets you grant it);
-* reads the metadata three ways, in this order: the original through MediaStore (needs the
-  permission), an open through SAF in `rw` mode (bypasses the redacting layer), a plain `r` open;
-* has a **"GPS read diagnostics"** button that shows, for a few files, what each way sees.
-  The report of these diagnostics and of "Look diagnostics" belongs to the folder they were run
-  for: picking another folder or starting a scan cuts them short, and a report that would arrive
-  late is not shown.
+Android **hides (redacts) the location** in the files an app reads unless it has the
+`ACCESS_MEDIA_LOCATION` permission: every file then looks as if it had no GPS. That is why the app
+does not go past its first screen without it (see the [README](../README.md#permissions-and-network)).
 
 The declaration of HEVC/HDR support (`res/xml/media_capabilities.xml`) keeps the system from
 transcoding a video when only its metadata or a preview frame is read.
@@ -273,7 +246,7 @@ None of the operations moves or renames files.
 current moment. Galleries date videos by it (Samsung Gallery), and photos without a date of
 their own, so a file that only received a position would jump to "today" – also one whose date
 Timeline corrected earlier. That is why the app reads the file's modification time right before
-the write (`FileTimes.modified`) and sets it back after the write – once the file is closed
+the write (`FileTimes.modifiedOf`) and sets it back after the write – once the file is closed
 (`FixOperations.keepModified`). After an undo the file is byte for byte as before the write and
 gets the same time. There are two exceptions. One is an undo that was cut short earlier and
 completed without this screen (for example by Timeline before a write of its own): since then
@@ -288,10 +261,7 @@ nothing for the next one. After that the undo may have changed the time itself, 
 started with stands. What another program writes to the video between an undo that failed
 halfway and the next attempt is therefore not seen in the file's time.
 
-This works as in Timeline: the file must lie on the device's storage or on a card (it has a
-plain path), and the app must have all-files access, which is granted from the Timeline screen.
-Without it the modification time stays as the write set it, and this is not reported for every
-file. When the app had something to restore and failed, the result line says so. The time is
+When the app had a time to restore and failed, the result line says so. The time is
 not restored by a write that failed and was taken back, nor by the repair of an interrupted
 write on start: the file is then as it was before, but with the time of that operation.
 
@@ -571,14 +541,13 @@ apart from the map. The app has the `INTERNET` permission for two reasons:
 
 ## Tests
 
-The unit tests of Geo (name matching, the choice of proposals, walking the subfolder tree,
-signatures and visual similarity on synthetic images, parsers, the GPS write to MP4, the GPS
-write to EXIF with the real `exifinterface` library on the JPEG and PNG files in
-`app/src/test/resources/exif/`, the safe write with a simulated failure halfway, a damaged or
-missing copy of the original, a damaged new version, a lost seal, a replaced file, an unreadable
-record and folder of copies, quarantine and undo, a read during a write, scan cancellation, the
-layout of the previews, the review counters, the text of the write preview) run together with
-the rest:
+The unit tests of Geo (name matching, the choice of proposals, signatures and visual similarity
+on synthetic images, parsers, the GPS write to MP4, the GPS write to EXIF with the real
+`exifinterface` library on the JPEG and PNG files in `app/src/test/resources/exif/`, the safe
+write with a simulated failure halfway, a damaged or missing copy of the original, a damaged new
+version, a lost seal, a replaced file, an unreadable record and folder of copies, quarantine and
+undo, a read during a write, scan cancellation, the layout of the previews, the review counters,
+the text of the write preview) run together with the rest:
 
 ```bash
 ./gradlew testDebugUnitTest

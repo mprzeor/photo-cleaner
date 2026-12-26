@@ -7,7 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
-import pl.przeor.photocleaner.geo.scan.MediaTypes
+import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.timeline.io.ContentDigest
 import pl.przeor.photocleaner.timeline.io.SafOps
 import java.io.File
@@ -169,7 +169,7 @@ object RecoveredFiles {
 
     /** The MIME type a copy called [name] is stored under, and the shelf that takes that type. */
     internal fun shelfFor(name: String): Pair<Shelf, String> {
-        val mime = MediaTypes.effectiveMime(name, null)
+        val mime = MediaTypes.mimeOf(name)
         return when {
             mime.startsWith("image/") -> Shelf.PICTURES to mime
             mime.startsWith("video/") -> Shelf.MOVIES to mime

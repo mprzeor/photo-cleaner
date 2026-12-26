@@ -3,14 +3,17 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Every function works on a folder the user picks with the system document picker (SAF), so
-      reading and writing the files needs no permission. The permissions below cover what the
-      folder grant alone does not.
+      Every function reads and writes the files right in the folders of the phone's storage. The
+      app asks for what that takes before the start screen and does not go on without it
+      (ui/start/AccessGate).
     -->
 
-    <!-- Duplicates: locate a photo in MediaStore to move it to the system Trash.
-         Geo: have Android hand over photos and videos with their location intact; it is removed
-         from what the app reads unless ACCESS_MEDIA_LOCATION is granted. -->
+    <!-- All files in the phone's storage: to list, read and write them, to create folders and to set
+         a file's modification time, which Samsung Gallery uses as the date of a video. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <!-- Photos and videos with their location: Android removes it from what the app reads unless
+         ACCESS_MEDIA_LOCATION is granted, and that one goes together with the other two. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
@@ -20,12 +23,6 @@
          ACCESS_NETWORK_STATE as well; its uploads are switched off below, see
          TransportBackendDiscovery. -->
     <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- Timeline, optional: lets the app set a file's modification time to its new capture date,
-         which Samsung Gallery uses as the date of a video. Thumbnails cannot work without it: it
-         creates folders under Photos in the phone's storage and keeps the time of each file. Asked
-         for only from these two screens; everything else works without it. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:name=".PhotoCleanerApp"

@@ -46,17 +46,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.net.Uri
 import coil3.ImageLoader
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import coil3.video.videoFramePercent
+import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.UiState
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.vision.VisualSimilarity
+import java.io.File
 
 @Composable
 fun ReviewScreen(
@@ -76,7 +77,7 @@ fun ReviewScreen(
             .build()
     }
     // The map picker takes over the whole screen; it closes by itself when the next file comes up.
-    var picking by rememberSaveable(state.target.uri.toString()) { mutableStateOf(false) }
+    var picking by rememberSaveable(state.target.file.path) { mutableStateOf(false) }
     if (picking) {
         LocationPicker(
             file = state.target,
@@ -123,7 +124,7 @@ private fun ReviewContent(
             }
     }
     var viewerPage by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(state.target.uri) { viewerPage = null }
+    LaunchedEffect(state.target.file) { viewerPage = null }
     viewerPage?.let { page ->
         FullScreenViewer(
             entries = viewerEntries,
@@ -143,7 +144,7 @@ private fun ReviewContent(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    state.folder.displayName,
+                    PhoneFolder.label(state.folder),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -156,7 +157,7 @@ private fun ReviewContent(
 
         // Aspect ratio (width / height) of every preview decoded so far, keyed by file: it decides
         // whether the two cards sit next to each other or one above the other.
-        val aspects = remember { mutableStateMapOf<Uri, Float>() }
+        val aspects = remember { mutableStateMapOf<File, Float>() }
         // Where each file sits matters only when subfolders are in play; a flat folder keeps the cards shorter.
         val showFolders = remember(state.target, state.proposals) {
             state.target.folder.isNotEmpty() || state.proposals.all.any { it.file.folder.isNotEmpty() }
@@ -175,7 +176,7 @@ private fun ReviewContent(
                 )
             } else {
                 val sideBySide = CompareLayout.sideBySide(
-                    aspects = listOf(aspects[state.target.uri], aspects[proposal.file.uri]),
+                    aspects = listOf(aspects[state.target.file], aspects[proposal.file.file]),
                     width = maxWidth.value,
                     height = maxHeight.value,
                     gap = CARD_GAP.value,
@@ -188,7 +189,7 @@ private fun ReviewContent(
                         label = "File to fix",
                         showFolder = showFolders,
                         imageLoader = imageLoader,
-                        onAspect = { aspects[state.target.uri] = it },
+                        onAspect = { aspects[state.target.file] = it },
                         onOpen = { viewerPage = 0 },
                     )
                     MediaCard(
@@ -196,7 +197,7 @@ private fun ReviewContent(
                         label = "Proposal ${state.selected + 1}/${state.proposals.all.size}",
                         showFolder = showFolders,
                         imageLoader = imageLoader,
-                        onAspect = { aspects[proposal.file.uri] = it },
+                        onAspect = { aspects[proposal.file.file] = it },
                         onOpen = { viewerPage = 1 + state.selected },
                     )
                 }
@@ -204,16 +205,16 @@ private fun ReviewContent(
         }
 
         Spacer(Modifier.height(6.dp))
-        val metadataUris = state.proposals.byMetadata.map { it.file.uri }.toSet()
-        val looksUris = state.proposals.byLooks.map { it.file.uri }.toSet()
+        val metadataFiles = state.proposals.byMetadata.map { it.file.file }.toSet()
+        val looksFiles = state.proposals.byLooks.map { it.file.file }.toSet()
         ProposalSection(
             title = "By name and time",
             emptyText = "no files with a similar name or a known time",
             proposals = state.proposals.byMetadata,
             offset = 0,
-            selectedUri = state.source?.uri,
+            selectedFile = state.source?.file,
             targetFolder = state.target.folder,
-            alsoOnOtherList = looksUris,
+            alsoOnOtherList = looksFiles,
             otherListNote = "also by look",
             imageLoader = imageLoader,
             enabled = !state.busy,
@@ -226,9 +227,9 @@ private fun ReviewContent(
             else "no useful file has a preview",
             proposals = state.proposals.byLooks,
             offset = state.proposals.byMetadata.size,
-            selectedUri = state.source?.uri,
+            selectedFile = state.source?.file,
             targetFolder = state.target.folder,
-            alsoOnOtherList = metadataUris,
+            alsoOnOtherList = metadataFiles,
             otherListNote = "also by name/time",
             imageLoader = imageLoader,
             enabled = !state.busy,
@@ -298,11 +299,11 @@ private fun ProposalSection(
     proposals: List<CandidateFinder.Candidate<MediaFile>>,
     /** Index of the first chip of this section within `Proposals.all`. */
     offset: Int,
-    selectedUri: Uri?,
+    selectedFile: File?,
     /** Folder of the file being fixed; a chip says where its file is when that is somewhere else. */
     targetFolder: String,
     /** Files that the other section lists too; their chips get [otherListNote]. */
-    alsoOnOtherList: Set<Uri>,
+    alsoOnOtherList: Set<File>,
     otherListNote: String,
     imageLoader: ImageLoader,
     enabled: Boolean,
@@ -318,13 +319,13 @@ private fun ProposalSection(
     if (proposals.isEmpty()) return
     Spacer(Modifier.height(2.dp))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        itemsIndexed(proposals, key = { _, c -> c.file.uri.toString() }) { i, candidate ->
+        itemsIndexed(proposals, key = { _, c -> c.file.file.path }) { i, candidate ->
             val index = offset + i
             ProposalChip(
                 index = index,
                 candidate = candidate,
-                selected = candidate.file.uri == selectedUri,
-                note = if (candidate.file.uri in alsoOnOtherList) otherListNote else null,
+                selected = candidate.file.file == selectedFile,
+                note = if (candidate.file.file in alsoOnOtherList) otherListNote else null,
                 folder = candidate.file.folder.takeIf { it != targetFolder }?.let(::formatFolder),
                 imageLoader = imageLoader,
                 modifier = Modifier.clickable(enabled = enabled) { onSelect(index) },
@@ -474,9 +475,9 @@ internal fun Thumbnail(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        val request = remember(file.uri) {
+        val request = remember(file.file) {
             ImageRequest.Builder(context)
-                .data(file.uri)
+                .data(file.file)
                 .apply { if (file.isVideo) videoFramePercent(0.1) }
                 .build()
         }

@@ -10,9 +10,9 @@ offers the choice between them:
 | **Timeline** | Lays photos and videos out by capture date and lets you fix a wrong or missing date by dragging a file to another day. Files can be renamed after their capture date. | [docs/timeline.md](docs/timeline.md) |
 | **Thumbnails** | Makes copies of the photos in a folder that are at most 2048 pixels wide or high, with their metadata and location, in `Photos/<year>/<folder>`. | [docs/thumbnails.md](docs/thumbnails.md) |
 
-Every function works on a folder you pick with the system picker (Storage Access Framework) and
-includes its subfolders – Thumbnails takes only the photos directly in it. Geo and Timeline were separate apps (GeoFinder, Photo Timeline) before
-they were merged into this one.
+Every function works on a folder of the phone's own storage and includes its subfolders –
+Thumbnails takes only the photos directly in it. Geo and Timeline were separate apps (GeoFinder,
+Photo Timeline) before they were merged into this one.
 
 Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · osmdroid · Android 16 and later
 
@@ -20,8 +20,17 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
 
 ## One app, four functions
 
+- **Access first** (`ui/start/AccessGate.kt`): the app asks for access to all files and to photos and
+  videos with their location before it shows anything else, see
+  [Permissions and network](#permissions-and-network).
 - **Start screen** (`ui/start/StartScreen.kt`): one card per function. The Back arrow in a
   function's title bar, or the system Back gesture, returns to it.
+- **Files are read right where they are** (`files/`): all functions list folders and open files with
+  the same small code, by their path in the phone's storage. The system's folder picker is used only
+  to choose the folder (`ui/common/FolderPicker.kt`). One opened there through a shortcut such as
+  Downloads does not say where it is, and the app asks to choose it through the phone's storage.
+  Files and folders whose name begins with a dot are left out: `.thumbnails`, and photos in the
+  system Trash, which keep their place under a hidden name.
 - **One activity, one navigation graph** (`ui/navigation/AppNavGraph.kt`): `start`, `duplicates`,
   `results`, `geo`, `timeline`, `thumbnails`.
 - **Each function keeps its own folder choice and its own state.** Leaving a function does not
@@ -69,25 +78,17 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   goes to the same album.
 - **What cannot be read is not taken for empty.** A folder of unfinished writes that cannot be
   listed, or a record of one that cannot be read right now, stops every write until it can:
-  the unfinished write may belong to the very file about to be written. A folder its
-  provider is still loading (a cloud drive answers at once with the part it has so far) is
-  asked for again until the listing is complete; one that is not 30 seconds after it was first
-  asked for (the time the provider takes over its answers counts too), or comes
-  with an error, counts as a folder that cannot be listed, not as one with fewer files
-  (`di/FolderListing.kt`). When that folder is the picked one, the scan fails. When it is a
-  subfolder, the scan goes on without it and says how many were left out, for as long as its
-  result is on screen: Geo in the summary, Timeline above the timeline, Duplicates on the scan
-  card and above the results. A scan that is cancelled stops asking and waiting: it is asked
-  whether to go on before each folder, each question to the provider and each wait. A file whose size
-  its provider does not tell is not written to. A file whose metadata could not be read when
-  the folder was scanned only looks like one without a date or position: Geo leaves it out,
-  and Timeline reads it again before a write and writes only when it then turns out to have
-  no date. Timeline reads every file again before it writes a date, and writes only when the
-  file still holds what the list shows for it, the same date in the same zone or none
-  (`DateWriter.refusal`): the list may be older than a change made by another app. A video that neither the header parser nor the system's reader could open counts
-  as unread, not as one without a date. A file Geo could only read in a way that may hide
-  the position – read-only, on the phone's own storage – is left out as well: finding no
-  position there says nothing about the file.
+  the unfinished write may belong to the very file about to be written. When the picked folder
+  cannot be listed, the scan fails. When it is a subfolder, the scan goes on without it and says
+  how many were left out, for as long as its result is on screen: Geo in the summary, Timeline
+  above the timeline, Duplicates on the scan card and above the results. A file whose metadata
+  could not be read when the folder was scanned only looks like one without a date or position:
+  Geo leaves it out, and Timeline reads it again before a write and writes only when it then
+  turns out to have no date. Timeline reads every file again before it writes a date, and writes
+  only when the file still holds what the list shows for it, the same date in the same zone or
+  none (`DateWriter.refusal`): the list may be older than a change made by another app. A video
+  that neither the header parser nor the system's reader could open counts as unread, not as one
+  without a date.
 - **A file is looked at once more right before it is written over.** Making the new version
   of a photo takes a while, and the lock the app writes under does not hold other apps off.
   Both Geo and Timeline compare the file with what the new version was made from just before
@@ -96,20 +97,18 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`. Neither depends
   on the duplicate finder. They meet in two places only: each settles what the other left
   unfinished on a file before it writes to it (`timeline/PendingWrites.kt`,
-  `geo/GeoBackups.kt`), and Timeline's scanner walks the folder tree with Geo's `TreeWalker`
-  and `inParallel`.
+  `geo/GeoBackups.kt`), and Timeline's scanner reads several files at once with Geo's `inParallel`.
 
 ## Permissions and network
 
-Reading and writing the files needs no permission: the folder grant covers it. The manifest
-declares the following for what the grant does not cover.
+The app asks for the first three once, before the start screen, and does not go on without them.
 
 | Permission | Used by | Why |
 |---|---|---|
-| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` | Duplicates, Geo, Thumbnails | Duplicates locates a photo in MediaStore to move it to the system Trash. Geo and Thumbnails need them together with the next one. |
-| `ACCESS_MEDIA_LOCATION` | Geo, Thumbnails | Without it Android removes the location from what the app reads: files that have one would look as if they had none, and thumbnails would lose it. |
+| `MANAGE_EXTERNAL_STORAGE` (access to all files) | all functions | Listing, reading and writing the files in the folders of the phone, creating the folders for thumbnails, and setting a file's modification time, which Samsung Gallery uses as the date of a video. Google Play restricts this permission. |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` | all functions | Android grants the next one only together with them. |
+| `ACCESS_MEDIA_LOCATION` | all functions | Without it Android removes the location from what the app reads: files that have one would look as if they had none, and copies of them would lose it. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
-| `MANAGE_EXTERNAL_STORAGE` | Timeline, Geo, Thumbnails | Asked for only from the Timeline screen, where it is optional, and from Thumbnails, which needs it to create folders under `Photos`. It lets the app set a file's modification time to the new capture date, which Samsung Gallery uses as the date of a video. With it Geo gives a file back the modification time it had before a position was written to it. Google Play restricts this permission. |
 
 A copy the app has to set aside (see above) is added to the shared `Pictures`, `Movies` or
 `Download` folder through MediaStore, which needs no permission. The app's own `recovered` folder
@@ -162,10 +161,10 @@ are not covered.
 | compileSdk / targetSdk / minSdk | 37.1 / 35 / 36 | compileSdk is required by the Compose libraries; raising targetSdk changes how the system treats the app and needs a check on a phone |
 | Compose BOM | 2026.12.00 | ui and foundation 1.13.1, material3 1.5.0 |
 | core-ktx, activity-compose, lifecycle, navigation-compose | 1.20.0, 1.13.1, 2.11.1, 2.10.2 | |
-| exifinterface, documentfile | 1.4.2, 1.1.0 | |
+| exifinterface | 1.4.2 | |
 | kotlinx-coroutines | 1.11.0 | |
 | MediaPipe tasks-vision | 1.5.0 | LiteRT's Java API is excluded, see [Permissions and network](#permissions-and-network) |
-| Coil | 3.7.0 | package `coil3`; no network module, the app only shows `content://` files |
+| Coil | 3.7.0 | package `coil3`; no network module, the app only shows files of the phone |
 | osmdroid | 6.1.20 | |
 
 The APK carries MediaPipe's native library for **arm64-v8a** only (current phones); it does not
@@ -191,14 +190,21 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ MediaWrites.kt           the one lock every write, undo and repair of Geo and Timeline holds
 │  ├─ DocumentKey.kt           tells that two addresses mean one file, whichever picked folder they go through
 │  ├─ ContentSample.kt         a sample of what a write leaves alone, to tell the file from another one later
-│  ├─ FolderListing.kt         lists a folder whole: waits for a provider that is still loading it
 │  └─ RecoveredFiles.kt        where copies go that can no longer be written where they belong
+├─ files/                      the files in the phone's storage, for all functions
+│  ├─ PhoneFolder.kt           the picked folder: its path, its name on screen, what is in it, renaming a file
+│  ├─ MediaTypes.kt            what is a photo and what a video, by the ending of the name
+│  ├─ StorageAccess.kt         the permissions
+│  ├─ MediaLibrary.kt          a file's address in MediaStore, whether it is in the Trash, having it indexed again
+│  ├─ FileTimes.kt             a file's modification time
+│  └─ FileAddress.kt           opening a file by its `file://` address, for the write code
 ├─ ui/
+│  ├─ start/AccessGate.kt      asks for the permissions before anything else
 │  ├─ start/StartScreen.kt     the start screen: choice between the four functions
 │  ├─ navigation/AppNavGraph.kt
 │  ├─ home/                    Duplicates: HomeScreen, HomeViewModel
 │  ├─ results/                 Duplicates: ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
-│  ├─ common/Format.kt
+│  ├─ common/                  FolderPicker, Format
 │  └─ theme/Theme.kt
 ├─ analysis/                   Duplicates
 │  ├─ ImageHasher.kt           aHash / dHash / pHash / HSV histogram, area-average resampler, DCT
@@ -208,14 +214,12 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ MatchSettings.kt         filter model + presets + chip labels
 │  └─ Model.kt                 ImageFeatures, DuplicateGroup
 ├─ data/                       Duplicates
-│  ├─ media/FolderScanner.kt   walks a SAF tree with DocumentsContract
 │  ├─ media/ExifReader.kt      GPS + DateTimeOriginal
-│  ├─ media/SystemTrash.kt     moving photos to the system Trash
-│  └─ prefs/SettingsStore.kt   folder URI, recursive flag, MatchSettings persistence
+│  └─ prefs/SettingsStore.kt   folder, recursive flag, MatchSettings persistence
 ├─ processing/ScanEngine.kt    Duplicates: scan orchestration + ScanState (Idle/Running/Done/Error)
 ├─ geo/                        Geo - see docs/geo.md
 │  ├─ GeoFinderViewModel.kt, FixOperations.kt, GeoBackups.kt, ReviewCounts.kt, UiState.kt
-│  ├─ io/  meta/  model/  safety/  scan/  vision/
+│  ├─ meta/  model/  safety/  scan/  vision/
 │  └─ ui/                      GeoFinderApp (root), ReviewScreen, LocationPicker, FullScreenViewer
 ├─ timeline/                   Timeline - see docs/timeline.md
 │  ├─ TimelineViewModel.kt, UiState.kt
@@ -231,7 +235,7 @@ app/src/main/java/pl/przeor/photocleaner/
 ### Screens
 
 **Duplicates home**
-- Pick a folder with the system picker (Storage Access Framework – no storage permission needed).
+- Pick a folder of the phone.
 - "Include subfolders" toggle.
 - **Start scan** → progress card with percentage, `done / total`, current file name and unreadable files, Cancel button.
 - A picked folder that cannot be listed ends the scan with an error. Subfolders that cannot be listed are left out, and the finished scan says how many: their photos were not compared with anything.
@@ -246,13 +250,10 @@ app/src/main/java/pl/przeor/photocleaner/
 - **Move to Trash** in the viewer moves the photo on screen to the system Trash, after the
   system's own confirmation. Nothing is deleted outright: the photo can be restored from the gallery's bin until
   the system empties it. It leaves the results once MediaStore says that it is in the Trash.
-- The Trash exists only in MediaStore, while the scan works on documents of the picked folder. The photo is looked
-  up there by the path of its file and by nothing else (`SystemTrash.mediaUriOf`). A folder picked through the
-  storage provider's Documents root (document ids that begin `home:`) is the Documents folder of the primary
-  volume. A photo the media library does not have at that path – a folder of a cloud provider, a file that is not
-  indexed – is not moved, and the screen says so. It is never looked up by name and size: among duplicates that
-  finds the copy in another folder. The media library failing, or giving no answer at all, is reported as that,
-  not as a photo it does not have.
+- The Trash exists only in MediaStore, so the photo is looked up there by the path of its file and by nothing
+  else (`MediaLibrary.uriOf`). A photo the media library does not have at that path is not moved, and the screen
+  says so. It is never looked up by name and size: among duplicates that finds the copy in another folder. The
+  media library failing, or giving no answer at all, is reported as that, not as a photo it does not have.
 - **Filters** (⚙ tune icon) open a bottom sheet – see below. Groups recompute live while you drag.
 
 ---
@@ -294,14 +295,9 @@ Loose preset.
 ---
 
 #### Scan pipeline (`ScanEngine.runScan`)
-1. `FolderScanner` lists images (one `query()` per directory; hidden dirs like `.thumbnails` skipped,
-   a directory its provider is still loading is waited for). The picked folder failing fails the
-   scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
-   (`ScanState.Done.unreadableFolders`). Cancel is looked at before each directory, each question
-   and each wait, since the listing is blocking code. Photos in the system Trash are left out:
-   the Trash keeps them in place under hidden names, which the listing skips, and what MediaStore
-   reports as trashed is matched by where the file is (`SystemTrash.withoutTrashed`) – so a photo
-   that now has the name a trashed one used to have is scanned like any other.
+1. `PhoneFolder.list` lists the files, and the images among them are taken. The picked folder failing fails
+   the scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
+   (`ScanState.Done.unreadableFolders`). Hidden names are skipped, and with them the photos in the system Trash.
 2. `min(cores, 6)` worker coroutines run `FeatureExtractor` on every file. Nothing is remembered between scans:
    each one reads all the files. Each file is read through `MediaWrites.reading`: a read that a write of Geo or
    Timeline came across is done again.
@@ -315,8 +311,6 @@ Loose preset.
 
 ### Notes & limitations
 
-- **Permissions:** scanning works inside the folder grant alone; see [Permissions and network](#permissions-and-network)
-  for what the app as a whole declares.
 - **Orientation:** hashes are computed on the stored pixels, ignoring EXIF rotation. Shots from the same burst share
   orientation so this rarely matters; thumbnails (Coil) are shown correctly rotated.
 - **Scale:** pairwise matching is O(n²) with tiny constants – ~10 k photos group in well under a second on
@@ -324,8 +318,6 @@ Loose preset.
 - **Background execution:** the scan runs in an app‑scoped coroutine, so navigating between screens is fine, but
   the OS may kill the process if the app is backgrounded for a long scan. Wrapping `ScanEngine` in a foreground
   service (or WorkManager) is the natural next step.
-- **Trash:** needs a folder on the device's own storage or a memory card, which is where
-  MediaStore knows files by their path.
 
 ### Ideas for later
 - Foreground service + notification for very large libraries.

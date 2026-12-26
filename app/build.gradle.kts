@@ -91,7 +91,6 @@ dependencies {
     // Media / metadata: Storage Access Framework helpers, EXIF read/write, thumbnails for photos
     // and video frames from content:// URIs.
     implementation("androidx.exifinterface:exifinterface:1.4.2")
-    implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-video:3.7.0")
 

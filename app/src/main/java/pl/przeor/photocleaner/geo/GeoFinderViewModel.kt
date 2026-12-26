@@ -2,8 +2,6 @@ package pl.przeor.photocleaner.geo
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -17,33 +15,30 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
-import pl.przeor.photocleaner.geo.io.MediaAccess
-import pl.przeor.photocleaner.geo.io.SafOps
 import pl.przeor.photocleaner.geo.model.GpsData
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.safety.undoStillPossibleAfter
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
 import pl.przeor.photocleaner.geo.scan.FolderScanner
-import pl.przeor.photocleaner.geo.scan.GpsDiagnostics
 import pl.przeor.photocleaner.geo.scan.VisualDiagnostics
+import java.io.File
 
 class GeoFinderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("geofinder", Context.MODE_PRIVATE)
     private val scanner = FolderScanner(application)
     private val operations = FixOperations(application)
-    private val diagnostics = GpsDiagnostics(application)
     private val visualDiagnostics = VisualDiagnostics(application)
 
     // Current review session (declared before the state so initialisation order is safe).
-    private var folder: FolderInfo? = null
+    private var folder: File? = null
     private val pool = ArrayList<MediaFile>()   // every media file in the folder and its subfolders (possible sources)
     private val queue = ArrayList<MediaFile>()  // files without a GPS position, in scan order
     private var index = 0
     private var proposals: CandidateFinder.Proposals<MediaFile> = CandidateFinder.Proposals.empty()
     private var selected = 0
-    private val fixedUris = HashSet<Uri>()
-    private val counts = ReviewCounts<Uri>()    // what is counted once per file, however often an undo brings it up again
+    private val fixedFiles = HashSet<File>()
+    private val counts = ReviewCounts<File>()    // what is counted once per file, however often an undo brings it up again
     private var summary = Summary()
     private var lastResult: String? = null
     private var lastManual: GpsData? = null     // the position last set by hand, offered as the map's starting point
@@ -74,7 +69,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun idle(
-        folder: FolderInfo?,
+        folder: File?,
         error: String? = null,
         diagnosing: Boolean = false,
         diagnostics: String? = null,
@@ -82,41 +77,24 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         folder = folder,
         error = error,
         notice = notice,
-        mediaLocationGranted = MediaAccess.hasMediaLocationPermission(app),
         diagnosing = diagnosing,
         diagnostics = diagnostics,
     )
 
-    private fun done(folder: FolderInfo) =
+    private fun done(folder: File) =
         UiState.Done(
             folder = folder,
-            summary = summary.copy(fixed = fixedUris.size, unsupported = counts.unsupported, unmatched = counts.unmatched),
+            summary = summary.copy(fixed = fixedFiles.size, unsupported = counts.unsupported, unmatched = counts.unmatched),
             lastResult = lastResult,
-            mediaLocationGranted = MediaAccess.hasMediaLocationPermission(app),
             canUndo = undoable != null,
         )
 
-    fun onFolderPicked(uri: Uri) {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        try {
-            app.contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (_: SecurityException) {
-            // The provider does not offer a lasting grant; the folder still works until the app closes.
-        }
-        prefs.edit().putString(KEY_FOLDER, uri.toString()).apply()
+    fun onFolderPicked(picked: File) {
+        prefs.edit().putString(KEY_FOLDER, picked.path).apply()
         scanJob?.cancel()
         diagnosticsJob?.cancel() // its report would be about the folder that was just left
-        folder = FolderInfo(uri, SafOps.displayName(uri))
+        folder = picked
         _state.value = idle(folder)
-    }
-
-    /** Called after the runtime permission dialog closes, so the screens show the current status. */
-    fun onPermissionsResult() {
-        when (val s = _state.value) {
-            is UiState.Idle -> _state.value = s.copy(mediaLocationGranted = MediaAccess.hasMediaLocationPermission(app))
-            is UiState.Done -> _state.value = s.copy(mediaLocationGranted = MediaAccess.hasMediaLocationPermission(app))
-            else -> Unit
-        }
     }
 
     fun startScan() {
@@ -137,7 +115,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         proposals = CandidateFinder.Proposals.empty()
         selected = 0
         summary = Summary()
-        fixedUris.clear()
+        fixedFiles.clear()
         counts.clear()
         lastResult = null
         undoable = null
@@ -147,7 +125,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 recovery.join()
                 val job = coroutineContext.job
-                val result = scanner.scan(target.treeUri) { phase, done, total ->
+                val result = scanner.scan(target) { phase, done, total ->
                     // Called from the scanner's worker threads, possibly late and out of order: progress
                     // only ever moves a scan that is still running forward. It must not bring the
                     // scanning screen back after Cancel, nor show the numbers of an earlier scan.
@@ -165,7 +143,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                     subfolders = result.subfolders,
                     unreadableFolders = result.unreadableFolders,
                     unread = result.files.count { !it.metadataRead },
-                    hidden = result.files.count { it.metadataRead && it.positionHidden },
                     withoutGps = queue.size,
                     analysed = result.files.count { it.visual != null },
                     embedded = result.files.count { it.visual?.embedding != null },
@@ -185,18 +162,14 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         _state.value = idle(folder ?: loadSavedFolder())
     }
 
-    fun runDiagnostics() = diagnose("Diagnostics failed") { diagnostics.run(it) }
-
-    fun runVisualDiagnostics() = diagnose("Look diagnostics failed") { visualDiagnostics.run(it) }
-
     /**
-     * Runs one of the diagnostics on the folder shown and puts its report on the screen – as long
+     * Runs the diagnostics of looks on the folder shown and puts the report on the screen – as long
      * as that folder is still the one shown and this run is still the current one. A run can be
      * outstanding for a while (it waits for the recovery at the start of the app, then reads the
      * folder); picking another folder or starting a scan in the meantime cancels it, and what a
      * run that was overtaken still has to say is dropped.
      */
-    private fun diagnose(failure: String, run: suspend (Uri) -> String) {
+    fun runDiagnostics() {
         val current = _state.value as? UiState.Idle ?: return
         val target = current.folder ?: return
         if (current.diagnosing) return
@@ -206,11 +179,11 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         diagnosticsJob = viewModelScope.launch {
             val report = try {
                 recovery.join()
-                run(target.treeUri)
+                visualDiagnostics.run(target)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "$failure: ${e.javaClass.simpleName}: ${e.message}"
+                "Look diagnostics failed: ${e.javaClass.simpleName}: ${e.message}"
             }
             _state.update { shown ->
                 val current = shown is UiState.Idle && shown.diagnosing && shown.folder == target && diagnosticsRun == number
@@ -272,7 +245,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             outcome.fold(
                 onSuccess = { fileTime ->
                     replace(pending.before, pending.before)
-                    fixedUris -= pending.before.uri
+                    fixedFiles -= pending.before.file
                     if (pending.manual) summary = summary.copy(manual = summary.manual - 1)
                     undoable = null
                     lastResult = "Undone: ${pending.before.name} is as it was before" +
@@ -306,7 +279,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
                     val gps = written.gps
                     // The fixed file now has a position, so it can be proposed for the files that follow.
                     replace(target, target.copy(gps = gps, gpsZero = false))
-                    fixedUris += target.uri
+                    fixedFiles += target.file
                     if (manual) {
                         lastManual = gps
                         summary = summary.copy(manual = summary.manual + 1)
@@ -360,14 +333,14 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         while (index < queue.size) {
             val target = queue[index]
             if (operations.writeBlocker(target) != null) {
-                counts.passedOver(target.uri)
+                counts.passedOver(target.file)
                 index++
                 continue
             }
             val candidates = pool.toList() // the pool itself is only ever touched on the main thread
             proposals = withContext(Dispatchers.Default) { CandidateFinder.find(target, candidates) }
             // A file without proposals is still shown: its position can be set by hand on the map.
-            counts.shown(target.uri, withProposals = !proposals.isEmpty)
+            counts.shown(target.file, withProposals = !proposals.isEmpty)
             selected = 0
             publishReview()
             return
@@ -391,18 +364,15 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun replace(old: MediaFile, new: MediaFile) {
-        pool.indexOfFirst { it.uri == old.uri }.takeIf { it >= 0 }?.let { pool[it] = new }
-        queue.indexOfFirst { it.uri == old.uri }.takeIf { it >= 0 }?.let { queue[it] = new }
+        pool.indexOfFirst { it.file == old.file }.takeIf { it >= 0 }?.let { pool[it] = new }
+        queue.indexOfFirst { it.file == old.file }.takeIf { it >= 0 }?.let { queue[it] = new }
     }
 
-    private fun loadSavedFolder(): FolderInfo? {
-        val saved = prefs.getString(KEY_FOLDER, null)?.let(Uri::parse) ?: return null
-        val stillGranted = app.contentResolver.persistedUriPermissions.any { it.uri == saved && it.isWritePermission }
-        if (!stillGranted) return null
-        return FolderInfo(saved, SafOps.displayName(saved)).also { folder = it }
+    private fun loadSavedFolder(): File? {
+        return prefs.getString(KEY_FOLDER, null)?.let(::File)?.takeIf { it.isDirectory }?.also { folder = it }
     }
 
     private companion object {
-        const val KEY_FOLDER = "folder_tree_uri"
+        const val KEY_FOLDER = "folder_path"
     }
 }

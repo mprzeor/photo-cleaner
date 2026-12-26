@@ -40,7 +40,7 @@ class AppContainer(context: Context) {
     val settingsStore = SettingsStore(appContext)
 
     // A file whose interrupted write is still being repaired must not be fingerprinted half-written.
-    val scanEngine = ScanEngine(appContext, appScope, beforeScan = { startupRecovery.await() })
+    val scanEngine = ScanEngine(appScope, beforeScan = { startupRecovery.await() })
 
     private companion object {
         const val TAG = "AppContainer"

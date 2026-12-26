@@ -1,31 +1,29 @@
 package pl.przeor.photocleaner.geo.vision
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.graphics.Point
 import android.media.MediaMetadataRetriever
-import android.net.Uri
+import android.media.ThumbnailUtils
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import android.util.Log
+import android.util.Size
+import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * Produces the [VisualSignature] of a photo or video on Android. A small preview is enough:
- * first the thumbnail the documents provider already has (fast, handles HEIC/RAW/video, correctly
- * oriented), otherwise a sub-sampled decode of the image or a frame of the video. The same preview
+ * the thumbnail a photo carries (or, without one, the photo decoded small), turned the right way,
+ * or a frame of the video. The same preview
  * feeds the classic descriptors ([SignatureExtractor]) and, when available, the neural
  * [SemanticEmbedder]. Returns null for anything that cannot be previewed – the file then simply
  * takes no part in the visual matching.
  */
-class SignatureLoader(private val context: Context, private val embedder: SemanticEmbedder? = null) {
+class SignatureLoader(private val embedder: SemanticEmbedder? = null) {
 
     /** Everything the diagnostics want to know about one file's analysis. */
     data class Loaded(
         val signature: VisualSignature?,
-        /** How the preview was obtained (provider thumbnail, decoder, video frame); null when none could be. */
+        /** How the preview was obtained (thumbnail, video frame); null when none could be. */
         val source: String?,
         val width: Int,
         val height: Int,
@@ -36,14 +34,14 @@ class SignatureLoader(private val context: Context, private val embedder: Semant
         val embedded: Boolean get() = signature?.embedding != null
     }
 
-    fun load(uri: Uri, isVideo: Boolean): VisualSignature? = loadDetailed(uri, isVideo).signature
+    fun load(file: File, isVideo: Boolean): VisualSignature? = loadDetailed(file, isVideo).signature
 
-    fun loadDetailed(uri: Uri, isVideo: Boolean): Loaded {
+    fun loadDetailed(file: File, isVideo: Boolean): Loaded {
         val started = SystemClock.elapsedRealtime()
         val preview = try {
-            loadBitmap(uri, isVideo)
+            loadBitmap(file, isVideo)
         } catch (e: Exception) {
-            Log.d(TAG, "No preview for $uri: $e")
+            Log.d(TAG, "No preview for $file: $e")
             return Loaded(null, null, 0, 0, SystemClock.elapsedRealtime() - started, 0, "${e.javaClass.simpleName}: ${e.message}")
         } ?: return Loaded(null, null, 0, 0, SystemClock.elapsedRealtime() - started, 0, "no preview")
         val bitmap = prepare(preview.first)
@@ -62,7 +60,7 @@ class SignatureLoader(private val context: Context, private val embedder: Semant
                 error = if (embedder != null && embedding == null) "embedding failed" else null,
             )
         } catch (e: Exception) {
-            Log.d(TAG, "Cannot analyse $uri: $e")
+            Log.d(TAG, "Cannot analyse $file: $e")
             return Loaded(null, preview.second, bitmap.width, bitmap.height, previewMillis, 0, "${e.javaClass.simpleName}: ${e.message}")
         } finally {
             bitmap.recycle()
@@ -70,46 +68,20 @@ class SignatureLoader(private val context: Context, private val embedder: Semant
     }
 
     /** The preview bitmap and a short description of where it came from. */
-    private fun loadBitmap(uri: Uri, isVideo: Boolean): Pair<Bitmap, String>? {
-        var thumbnailProblem: String? = null
-        if (DocumentsContract.isDocumentUri(context, uri)) {
-            try {
-                DocumentsContract.getDocumentThumbnail(context.contentResolver, uri, Point(THUMB, THUMB), null)
-                    ?.let { return it to "provider thumbnail" }
-                thumbnailProblem = "provider gave no thumbnail"
-            } catch (e: Exception) {
-                thumbnailProblem = "provider thumbnail: ${e.javaClass.simpleName}"
-            }
-        }
-        val fallback = if (isVideo) videoFrame(uri)?.let { it to "video frame" } else decodePhoto(uri) to "ImageDecoder"
-        return fallback?.let { (bitmap, source) -> bitmap to (thumbnailProblem?.let { "$source ($it)" } ?: source) }
-    }
-
-    /** ImageDecoder applies the EXIF orientation itself and decodes HEIC. */
-    private fun decodePhoto(uri: Uri): Bitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.setTargetSampleSize(sampleSize(info.size.width, info.size.height))
-        }
+    private fun loadBitmap(file: File, isVideo: Boolean): Pair<Bitmap, String>? =
+        if (isVideo) videoFrame(file)?.let { it to "video frame" } else ThumbnailUtils.createImageThumbnail(file, Size(THUMB, THUMB), null) to "thumbnail"
 
     /** A frame at 10 % of the clip – the same one the preview in the UI shows. */
-    private fun videoFrame(uri: Uri): Bitmap? {
+    private fun videoFrame(file: File): Bitmap? {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, uri)
+            retriever.setDataSource(file.path)
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val timeUs = if (durationMs > 0) durationMs * 100L else 1_000_000L
             return retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB, THUMB)
         } finally {
             retriever.release()
         }
-    }
-
-    /** Largest power-of-two sub-sampling that keeps the longer side at least [THUMB] pixels. */
-    private fun sampleSize(width: Int, height: Int): Int {
-        var sample = 1
-        while (max(width, height) / (sample * 2) >= THUMB) sample *= 2
-        return sample
     }
 
     /**

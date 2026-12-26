@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
 import pl.przeor.photocleaner.di.MediaWrites
+import pl.przeor.photocleaner.files.openExisting
 import pl.przeor.photocleaner.timeline.io.ReplaceJournal
 import pl.przeor.photocleaner.timeline.io.SafOps
 import java.io.File
@@ -35,5 +36,5 @@ object SafePatch {
     }
 
     private fun open(context: Context, uri: Uri): RandomAccessTarget =
-        context.contentResolver.openFileDescriptor(uri, "rw")?.asRandomAccessTarget() ?: throw IOException("Cannot open the file for writing")
+        context.contentResolver.openExisting(uri, "rw")?.asRandomAccessTarget() ?: throw IOException("Cannot open the file for writing")
 }

@@ -1,15 +1,15 @@
 package pl.przeor.photocleaner.timeline
 
-import android.net.Uri
 import androidx.annotation.StringRes
 import pl.przeor.photocleaner.R
-import pl.przeor.photocleaner.timeline.io.FileTimes
+import pl.przeor.photocleaner.files.FileTimes
 import pl.przeor.photocleaner.timeline.meta.DateWriter
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneInfo
 import pl.przeor.photocleaner.timeline.model.ZoneResolver
 import pl.przeor.photocleaner.timeline.model.ZoneSource
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
+import java.io.File
 import java.time.ZoneId
 
 /** A one-off message for the snackbar; [undoToken] adds an "Undo" action for the change it reports. */
@@ -40,7 +40,7 @@ data class PendingChange(
 }
 
 data class UiState(
-    val folderUri: Uri? = null,
+    val folder: File? = null,
     val folderName: String = "",
     /** Non-null while a scan is running. */
     val scan: ScanProgress? = null,
@@ -52,8 +52,6 @@ data class UiState(
     val saving: Boolean = false,
     val showOnlyUndated: Boolean = false,
     val newestFirst: Boolean = false,
-    /** Whether the app may set file modification times ("all files access"). */
-    val fileTimeAccess: Boolean = false,
     /** Key of the file whose details dialog is open. */
     val detailsKey: String? = null,
     /** Name of the file whose last date change can still be undone. */
@@ -68,13 +66,11 @@ data class UiState(
 /**
  * What to say after an undo that put the date back, given what became of the file's modification
  * time ([fileTime]). The undo is a write, so the file is dated "now" unless the time it had
- * before could be put back – and Samsung Gallery dates videos by it. Where the app cannot set
- * file times at all, nothing was said after the change either.
+ * before could be put back – and Samsung Gallery dates videos by it.
  */
 @StringRes
 fun undoneMessage(fileTime: FileTimes.Result): Int = when (fileTime) {
-    FileTimes.Result.UPDATED, FileTimes.Result.UNSUPPORTED_LOCATION -> R.string.undo_done
-    FileTimes.Result.NO_PERMISSION -> R.string.undo_done_no_file_time
+    FileTimes.Result.UPDATED -> R.string.undo_done
     FileTimes.Result.FAILED -> R.string.undo_done_file_time_failed
 }
 

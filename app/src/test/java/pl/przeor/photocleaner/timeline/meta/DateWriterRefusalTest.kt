@@ -1,6 +1,5 @@
 package pl.przeor.photocleaner.timeline.meta
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,6 +9,7 @@ import pl.przeor.photocleaner.timeline.meta.MetadataReader.CaptureDate
 import pl.przeor.photocleaner.timeline.meta.MetadataReader.FileMetadata
 import pl.przeor.photocleaner.timeline.model.CameraInfo
 import pl.przeor.photocleaner.timeline.model.MediaItem
+import java.io.File
 import java.io.IOException
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -24,9 +24,7 @@ class DateWriterRefusalTest {
 
     /** A photo the scan read, and found to have no date. */
     private val undated = MediaItem(
-        uri = Uri.parse("content://docs/IMG_1.jpg"),
-        documentId = "IMG_1.jpg",
-        name = "IMG_1.jpg",
+        file = File("/IMG_1.jpg"),
         folder = "",
         mime = "image/jpeg",
         size = 1234,

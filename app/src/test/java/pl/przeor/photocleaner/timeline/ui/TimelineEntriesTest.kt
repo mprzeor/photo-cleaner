@@ -1,12 +1,12 @@
 package pl.przeor.photocleaner.timeline.ui
 
-import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.model.ZoneInfo
 import pl.przeor.photocleaner.timeline.model.ZoneResolver
 import pl.przeor.photocleaner.timeline.model.ZoneSource
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -19,9 +19,7 @@ class TimelineEntriesTest {
     private val minute = TimeUnit.MINUTES.toMillis(1)
 
     private fun item(name: String, takenAt: Long?, nameDate: Long? = null, offset: ZoneOffset? = null) = MediaItem(
-        uri = Uri.parse("content://docs/$name"),
-        documentId = name,
-        name = name,
+        file = File("/$name"),
         folder = "",
         mime = "image/jpeg",
         size = 1,

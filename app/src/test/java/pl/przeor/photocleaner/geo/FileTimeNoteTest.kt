@@ -2,7 +2,7 @@ package pl.przeor.photocleaner.geo
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import pl.przeor.photocleaner.timeline.io.FileTimes
+import pl.przeor.photocleaner.files.FileTimes
 
 /** What a result line of the Geo part says about the file's modification time. */
 class FileTimeNoteTest {
@@ -15,8 +15,6 @@ class FileTimeNoteTest {
 
     @Test
     fun `nothing is added when the app had no time to give back`() {
-        // No access to all files, or a file without a path: how things are on this device, said
-        // once where the access is asked for, not after every single write.
         assertEquals("", fileTimeNote(null, note))
     }
 

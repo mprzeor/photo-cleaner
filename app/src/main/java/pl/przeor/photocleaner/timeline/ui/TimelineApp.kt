@@ -3,8 +3,6 @@ package pl.przeor.photocleaner.timeline.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,17 +55,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.files.MediaLibrary
 import pl.przeor.photocleaner.timeline.ScanProgress
 import pl.przeor.photocleaner.timeline.TimelineViewModel
-import pl.przeor.photocleaner.timeline.io.FileTimes
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
+import pl.przeor.photocleaner.ui.common.rememberFolderPicker
+import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,12 +92,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.openFolder(uri)
-    }
-    // The "all files access" toggle lives in system settings; re-check it whenever we come back.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshFileTimeAccess() }
-    val requestFileTimeAccess = { openFirstAvailable(context, FileTimes.accessSettingsIntents(context)) }
+    val pickFolder = rememberFolderPicker(viewModel::openFolder)
     var menuOpen by remember { mutableStateOf(false) }
 
     val visibleItems = remember(state.items, state.showOnlyUndated) {
@@ -129,7 +124,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (state.folderUri != null) {
+                    if (state.folder != null) {
                         IconToggleButton(checked = state.showOnlyUndated, onCheckedChange = { viewModel.toggleUndatedFilter() }) {
                             Icon(
                                 imageVector = Icons.Default.Warning,
@@ -151,10 +146,10 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                                 enabled = !state.saving,
                                 onClick = {
                                     menuOpen = false
-                                    picker.launch(null)
+                                    pickFolder()
                                 },
                             )
-                            if (state.folderUri != null) {
+                            if (state.folder != null) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(stringResource(if (state.newestFirst) R.string.order_oldest_first else R.string.order_newest_first))
@@ -175,13 +170,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_file_time_access)) },
-                                onClick = {
-                                    menuOpen = false
-                                    requestFileTimeAccess()
-                                },
-                            )
                         }
                     }
                 },
@@ -209,7 +197,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                 )
             }
             when {
-                state.folderUri == null -> EmptyState(onPick = { picker.launch(null) })
+                state.folder == null -> EmptyState(onPick = pickFolder)
                 state.items.isEmpty() && state.scan == null && state.error == null ->
                     CenteredMessage(stringResource(if (state.unreadableFolders > 0) R.string.no_media_readable else R.string.no_media))
                 state.items.isEmpty() -> Unit
@@ -243,7 +231,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                 zone = state.zones.zoneOf(key),
                 onOpen = {
                     viewModel.closeDetails()
-                    if (!openExternally(context, item)) scope.launch { snackbarHostState.showSnackbar(openFailed) }
+                    scope.launch { if (!openExternally(context, item)) snackbarHostState.showSnackbar(openFailed) }
                 },
                 onSetNameDate = if (!item.hasMetadataDate && item.nameDate != null) {
                     { viewModel.requestNameDateFromDetails(key) }
@@ -262,8 +250,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
             pending = pending,
             zones = state.zones,
             saving = state.saving,
-            fileTimeAllowed = state.fileTimeAccess,
-            onRequestFileTimeAccess = requestFileTimeAccess,
             onConfirm = viewModel::confirmDateChange,
             onDismiss = viewModel::cancelDateChange,
         )
@@ -284,7 +270,7 @@ private fun ScanProgressBar(progress: ScanProgress) {
         Spacer(Modifier.height(4.dp))
         Text(
             text = when (progress.phase) {
-                FolderScanner.Phase.LISTING -> stringResource(R.string.scanning_listing, progress.done)
+                FolderScanner.Phase.LISTING -> stringResource(R.string.scanning_listing)
                 FolderScanner.Phase.METADATA -> stringResource(R.string.scanning_metadata, progress.done, progress.total)
             },
             style = MaterialTheme.typography.bodySmall,
@@ -356,26 +342,13 @@ private fun CenteredMessage(text: String) {
     }
 }
 
-/** Starts the first of [intents] that resolves to an activity. */
-internal fun openFirstAvailable(context: Context, intents: List<Intent>) {
-    for (intent in intents) {
-        try {
-            context.startActivity(intent)
-            return
-        } catch (e: ActivityNotFoundException) {
-            // try the next one
-        }
-    }
-}
-
-private fun openExternally(context: Context, item: MediaItem): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(item.uri, item.mime)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (e: ActivityNotFoundException) {
-        false
-    }
+/** Shows the file in the app the phone has for it; false when there is none, or the media library does not have the file (yet). */
+private suspend fun openExternally(context: Context, item: MediaItem): Boolean = try {
+    val uri = withContext(Dispatchers.IO) { MediaLibrary.uriOf(context.contentResolver, item.file) }
+    if (uri != null) context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    uri != null
+} catch (e: ActivityNotFoundException) {
+    false
+} catch (e: IOException) {
+    false
 }

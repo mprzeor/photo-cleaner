@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.di.RecoveredFiles
+import pl.przeor.photocleaner.files.openExisting
 import pl.przeor.photocleaner.geo.meta.RandomAccessTarget
 import pl.przeor.photocleaner.geo.meta.asRandomAccessTarget
 import pl.przeor.photocleaner.geo.safety.BackupStore
@@ -55,6 +56,6 @@ object GeoBackups {
 
     /** One read/write descriptor serves the safety copy, the write and the read-back. */
     fun open(context: Context, uri: Uri): RandomAccessTarget =
-        context.contentResolver.openFileDescriptor(uri, "rw")?.asRandomAccessTarget()
+        context.contentResolver.openExisting(uri, "rw")?.asRandomAccessTarget()
             ?: throw IOException("Cannot open the file for writing")
 }
