@@ -56,7 +56,7 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
     val scanState by vm.scanState.collectAsStateWithLifecycle()
     val running = scanState is ScanState.Running
 
-    val pickFolder = rememberFolderPicker(vm::onFolderPicked)
+    val pickFolder = rememberFolderPicker(vm::onFolderPicked, startAt = folder)
 
     // Jump to results exactly once when a scan we watched finishes.
     var wasRunning by rememberSaveable { mutableStateOf(false) }

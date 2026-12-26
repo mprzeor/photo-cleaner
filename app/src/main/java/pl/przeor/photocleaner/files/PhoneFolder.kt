@@ -38,6 +38,10 @@ object PhoneFolder {
         }
     }
 
+    /** The address of [folder] for the system's picker, to open there. */
+    fun addressOf(folder: File): Uri =
+        DocumentsContract.buildDocumentUri(STORAGE, "primary:" + folder.relativeTo(Environment.getExternalStorageDirectory()).path)
+
     /** `Internal storage/DCIM/Camera` */
     fun label(folder: File, storage: File = Environment.getExternalStorageDirectory()): String =
         "Internal storage/${folder.relativeToOrSelf(storage).path}".removeSuffix("/")

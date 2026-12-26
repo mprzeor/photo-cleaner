@@ -15,9 +15,9 @@ import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.PhoneFolder
 import java.io.File
 
-/** Returns what opens the system's folder picker; [onPicked] gets the folder the user chose there. */
+/** Returns what opens the system's folder picker, at [startAt] when that is given; [onPicked] gets the folder the user chose there. */
 @Composable
-fun rememberFolderPicker(onPicked: (File) -> Unit): () -> Unit {
+fun rememberFolderPicker(onPicked: (File) -> Unit, startAt: File? = null): () -> Unit {
     var shortcut by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
@@ -32,5 +32,5 @@ fun rememberFolderPicker(onPicked: (File) -> Unit): () -> Unit {
             text = { Text(stringResource(R.string.folder_shortcut)) },
         )
     }
-    return { picker.launch(null) }
+    return { picker.launch(startAt?.let(PhoneFolder::addressOf)) }
 }

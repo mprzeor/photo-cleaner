@@ -28,7 +28,8 @@ import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 @Composable
 fun GeoFinderApp(viewModel: GeoFinderViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked)
+    val folder = (state as? UiState.Idle)?.folder ?: (state as? UiState.Done)?.folder
+    val pickFolder = rememberFolderPicker(viewModel::onFolderPicked, startAt = folder)
 
     Scaffold(
         topBar = {
