@@ -169,7 +169,7 @@ fun PhotoViewer(
                             Text(
                                 "Edited in Lightroom, cannot be deleted" +
                                     if (current.file in withoutOriginal) ". There is no original in the _raw folder." else "",
-                                color = frame,
+                                color = Color.White,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
