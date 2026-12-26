@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.DuplicateGrouper
+import pl.przeor.photocleaner.analysis.EditedPhoto
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.analysis.MatchSettings
 import pl.przeor.photocleaner.di.AppContainer
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ResultsViewModel(private val container: AppContainer, private val engine: ScanEngine) : ViewModel() {
@@ -44,6 +46,10 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
 
     private val _computing = MutableStateFlow(false)
     val computing: StateFlow<Boolean> = _computing.asStateFlow()
+
+    private val _withoutOriginal = MutableStateFlow(emptySet<File>())
+    /** The photos in [groups] that are edited and have no original. Looked up with them, so also after an original goes to the Trash. */
+    val withoutOriginal: StateFlow<Set<File>> = _withoutOriginal.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -77,6 +83,9 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
             .mapLatest { (f, s) ->
                 _computing.value = true
                 val result = withContext(Dispatchers.Default) { DuplicateGrouper.group(f, s) }
+                _withoutOriginal.value = withContext(Dispatchers.IO) {
+                    EditedPhoto.withoutOriginal(result.flatMap { group -> group.items.map { it.file } })
+                }
                 _computing.value = false
                 result
             }

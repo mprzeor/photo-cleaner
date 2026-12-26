@@ -40,6 +40,7 @@ fun AppNavGraph(container: AppContainer) {
     NavHost(navController = navController, startDestination = Routes.START) {
         composable(Routes.START) {
             AppStartScreen(
+                settings = container.settingsStore,
                 onOpen = { function ->
                     val route = when (function) {
                         AppFunction.DUPLICATES -> Routes.DUPLICATES

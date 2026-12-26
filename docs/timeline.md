@@ -7,7 +7,7 @@ described in the [README](../README.md).
 
 Button names and labels are given here as they appear on screen. The function:
 
-1. lets you pick a folder of the phone's own storage,
+1. takes the folder chosen on the app's start screen,
 2. scans it recursively for photos and videos,
 3. reads the capture date from the metadata (EXIF `DateTimeOriginal` for photos, the `mvhd` atom for MP4/MOV/3GP, `MediaMetadataRetriever` as a last resort),
 4. lays the files out on a timeline grouped by month and day,
@@ -32,7 +32,7 @@ Button names and labels are given here as they appear on screen. The function:
 
 ## File names
 
-The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Such a name may end in `_lr`, the user's mark for a photo edited in Lightroom (`20260131_142530_lr.jpg`). A file with another name that ends in `_lr` has a green frame like any other, and a rename keeps its `_lr`.
+The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Such a name may end in `_lr`, the user's mark for a photo edited in Lightroom (`20260131_142530_lr.jpg`). A file with another name that has `_lr` in it (`IMG_0001_lr.jpg`, `20260131_142530_lr(1).jpg`) has a green frame like any other, and a rename puts `_lr` at the end of the new name.
 
 - A name that another file of the folder has is refused; no file is overwritten and no number is added.
 - The date is read from the file once more before the rename, which is refused when the list shows another one.
@@ -84,9 +84,9 @@ Every write and every undo goes through `files/SafeWriter`, described in the [RE
 The last date change can be taken back with the "Undo" button in the message after the write or with the "Undo date change" item in the menu. The file comes back byte for byte, so fractional seconds, zone fields and everything else the write changed come back too, and so does its modification time.
 
 - When somebody else has written to the file since, the undo is refused and no longer offered. After a failure of the storage it can be tried again.
-- Only the last change is remembered. It is lost after the next change, when another folder is picked and when Timeline is left or the app is closed. A change that fails does not take it away.
+- Only the last change is remembered. It is lost after the next change and when Timeline is left or the app is closed. A change that fails does not take it away.
 - When the file cannot be read again right after a successful write or undo, the app reports no error and does not show the file as "without a date": it shows it with the date that was written (or as it was before the change), and the undo remains available. The zone is then shown only when the file gives it itself after the write. A video that gives no zone still gives none after the write (it has no field for it), so it goes on borrowing a zone from the files around it.
-- While a date write or an undo is in progress, the screen cannot be left and the folder cannot be changed.
+- While a date write or an undo is in progress, the screen cannot be left.
 
 A date before 1980 cannot be written: metadata readers reject earlier years as implausible, so after such a write the file would be shown as "without a date" although the write worked. The app refuses before the write; the year counts both in the chosen zone and in UTC.
 
@@ -98,7 +98,7 @@ A failure to set the file's time never turns a successful write into an error. W
 
 ## Scanning
 
-Every scan – when Timeline is opened, after a folder is picked and with the refresh button – reads the metadata of every file afresh. Nothing is remembered between scans except the folder. The scan covers the screen until it ends or is cancelled, and the timeline fills in then. A cancelled refresh leaves the list as it was; picking another folder clears it at once.
+Every scan – when Timeline is opened and with the refresh button – reads the metadata of every file afresh. Nothing is remembered between scans. The scan covers the screen until it ends or is cancelled, and the timeline fills in then. A cancelled refresh leaves the list as it was.
 
 - A subfolder that could not be listed is left out. A note above the timeline then says how many such subfolders there were, and stays as long as this list is on screen. If the picked folder itself cannot be listed, the scan ends with an error; after a refresh the list on screen stays as it was.
 - A file that could not be opened during the scan, or whose read broke off after it was opened, is shown like a file without a date. In a video a storage error is told apart from a header the parser does not understand (`meta/ReadWatch`): only the former means "not read". A video that neither the header parser nor the system's reader managed to open counts as unread too: "without a date" is only a video at least one of them read.

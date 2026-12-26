@@ -13,6 +13,6 @@ class AppContainer(context: Context) {
     /** For Geo and Timeline: every change to a photo or a video goes through it. */
     val safeWriter = SafeWriter(appContext)
 
-    // Duplicates
+    /** The folder for all functions, and the settings of Duplicates. */
     val settingsStore = SettingsStore(appContext)
 }

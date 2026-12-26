@@ -1,5 +1,6 @@
 package pl.przeor.photocleaner.ui.results
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,12 +34,21 @@ import pl.przeor.photocleaner.analysis.DuplicateGroup
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.ui.common.formatBytes
 import pl.przeor.photocleaner.ui.common.formatDateTime
+import java.io.File
 
 private val TILE = 124.dp
+
+/** The frame of an edited photo, which cannot be deleted: green, or red when it is one of those [withoutOriginal]. */
+internal fun frameOf(photo: ImageFeatures, withoutOriginal: Set<File>): Color? = when {
+    !photo.isEdited -> null
+    photo.file in withoutOriginal -> Color(0xFFE53935)
+    else -> Color(0xFF43A047)
+}
 
 @Composable
 fun GroupCard(
     group: DuplicateGroup,
+    withoutOriginal: Set<File>,
     onOpen: (ImageFeatures) -> Unit,
 ) {
     Card(
@@ -61,6 +71,7 @@ fun GroupCard(
                 items(group.items, key = { it.key }) { photo ->
                     PhotoTile(
                         photo = photo,
+                        frame = frameOf(photo, withoutOriginal),
                         onClick = { onOpen(photo) },
                     )
                 }
@@ -72,13 +83,16 @@ fun GroupCard(
 @Composable
 private fun PhotoTile(
     photo: ImageFeatures,
+    frame: Color?,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(10.dp)
     Column(Modifier.width(TILE)) {
         Box(
             Modifier
                 .size(TILE)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(shape)
+                .then(if (frame != null) Modifier.border(4.dp, frame, shape) else Modifier)
                 .clickable(onClick = onClick),
         ) {
             AsyncImage(
