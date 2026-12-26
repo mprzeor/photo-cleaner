@@ -14,11 +14,6 @@ class FileTimeNoteTest {
     }
 
     @Test
-    fun `nothing is added when the app had no time to give back`() {
-        assertEquals("", fileTimeNote(null, note))
-    }
-
-    @Test
     fun `the note is added whenever the time was there to give back and was not`() {
         for (result in FileTimes.Result.entries - FileTimes.Result.UPDATED) assertEquals(result.name, note, fileTimeNote(result, note))
     }

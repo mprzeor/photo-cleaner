@@ -66,21 +66,10 @@ object Mp4DateWriter {
     fun readCreationTime(target: RandomAccessTarget): Long? = readDates(target)?.creationMillis
 
     /**
-     * Writes the date and returns the fields it changed, so the write can be taken back exactly.
-     * [apply] carries the write out; pass [SafePatch.applier] when [target] is a document of the user's.
-     *
-     * A range is a whole field – both times of a header, a whole textual date – and not just the
-     * bytes in it that differ. Moving a date by a second changes one byte of a time, and an undo
-     * that knew only that byte would put it back into whatever time another program has written
-     * there since, leaving a date that neither of them set. With the whole field recorded, the undo
-     * sees that the field is no longer what this write left and refuses.
+     * Writes the date into the headers and reads them back. [zone] is what the textual date and
+     * Samsung's key are expressed in.
      */
-    fun writeCreationTime(
-        target: RandomAccessTarget,
-        epochMillis: Long,
-        zone: ZoneId = ZoneId.systemDefault(),
-        apply: PatchApplier = PatchApplier.Direct,
-    ): List<BytePatch> {
+    fun writeCreationTime(target: RandomAccessTarget, epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()) {
         val fileSize = target.size()
         val atoms = Mp4Atoms.parseFile(target, 0L, fileSize)
         if (atoms.none { it.type == "ftyp" || it.type == "moov" || it.type == "mdat" }) {
@@ -91,18 +80,11 @@ object Mp4DateWriter {
         if (moov.size > MAX_IN_MEMORY) throw IOException("The 'moov' atom is too large (${moov.size} B)")
 
         val buf = Mp4Atoms.readBytes(target, moov.offset, moov.size.toInt())
-        val original = buf.copyOf()
-        val patched = patchTimes(buf, epochMillis, zone)
-        if (patched.mvhd == 0) throw IOException("No 'mvhd' header – nowhere to store the date")
-        val patches = patched.fields
-            .map { BytePatch(moov.offset + it.first, original.copyOfRange(it.first, it.last + 1), buf.copyOfRange(it.first, it.last + 1)) }
-            .filterNot { it.changesNothing }
-        apply.run(target, patches) {
-            if (!Mp4Atoms.readBytes(target, moov.offset, moov.size.toInt()).contentEquals(buf)) {
-                throw IOException("The video headers differ from the requested date after writing")
-            }
+        if (patchTimes(buf, epochMillis, zone).mvhd == 0) throw IOException("No 'mvhd' header – nowhere to store the date")
+        target.writeFully(moov.offset, ByteBuffer.wrap(buf))
+        if (!Mp4Atoms.readBytes(target, moov.offset, moov.size.toInt()).contentEquals(buf)) {
+            throw IOException("The video headers differ from the requested date after writing")
         }
-        return patches
     }
 
     /** What a file says about the zone of its date once [writeCreationTime] has gone through. */
@@ -158,50 +140,23 @@ object Mp4DateWriter {
         }
     }
 
-    /**
-     * Takes a [writeCreationTime] back by restoring the old bytes of its [patches]. Refuses with
-     * [FileChangedException], writing nothing, when the file no longer holds that write where it is
-     * read from: the check [BytePatch.revert] makes on every field the write set (fields that are
-     * already back as they were are the undo done), and that the patches still lie inside the
-     * file's `moov` atom. A writer without room to grow the header where it is (the Geo part adding
-     * a position) appends a new header and turns the old one into a `free` atom. The old bytes are
-     * then still where the patches point, but restoring them would change nothing a player reads.
-     * [stillAsLeft] is passed on to [BytePatch.revert], which says when it is asked.
-     */
-    fun revertCreationTime(
-        target: RandomAccessTarget,
-        patches: List<BytePatch>,
-        apply: PatchApplier = PatchApplier.Direct,
-        stillAsLeft: () -> Unit = {},
-    ) {
-        val moov = Mp4Atoms.parseFile(target, 0L, target.size()).firstOrNull { it.type == "moov" }
-        if (moov == null || patches.any { it.offset < moov.offset || it.offset + it.new.size > moov.end }) {
-            throw FileChangedException()
-        }
-        BytePatch.revert(target, patches, apply, stillAsLeft)
-    }
-
-    /**
-     * How many headers [patchTimes] updated (`mvhd` is the one Android reads the date from), and
-     * [fields], where in the `moov` buffer each field it set lies.
-     */
-    internal class Patched(val mvhd: Int, val trackHeaders: Int, val textDates: Int, val utcOffsets: Int, val fields: List<IntRange>)
+    /** How many headers and texts [patchTimes] updated; `mvhd` is the one Android reads the date from. */
+    internal class Patched(val mvhd: Int, val trackHeaders: Int, val textDates: Int, val utcOffsets: Int)
 
     /** Patches every `mvhd`, `tkhd` and `mdhd` header (and the textual dates, each in its own form) in a `moov` buffer, in place. */
     internal fun patchTimes(moov: ByteArray, epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Patched {
         val moovAtom = Mp4Atoms.moovAtom(moov)
         val seconds = toMp4Seconds(epochMillis)
-        val fields = ArrayList<IntRange>()
         var mvhd = 0
         var tracks = 0
         for (child in Mp4Atoms.children(moov, moovAtom)) {
             when (child.type) {
-                "mvhd" -> { fields += patchHeader(moov, child, seconds); mvhd++ }
+                "mvhd" -> { patchHeader(moov, child, seconds); mvhd++ }
                 "trak" -> for (t in Mp4Atoms.childrenOrEmpty(moov, child)) {
                     when (t.type) {
-                        "tkhd" -> { fields += patchHeader(moov, t, seconds); tracks++ }
+                        "tkhd" -> { patchHeader(moov, t, seconds); tracks++ }
                         "mdia" -> for (m in Mp4Atoms.childrenOrEmpty(moov, t)) {
-                            if (m.type == "mdhd") { fields += patchHeader(moov, m, seconds); tracks++ }
+                            if (m.type == "mdhd") { patchHeader(moov, m, seconds); tracks++ }
                         }
                     }
                 }
@@ -209,7 +164,7 @@ object Mp4DateWriter {
         }
         val textDates = patchTextDates(moov, moovAtom, epochMillis, zone)
         val utcOffsets = patchUtcOffsets(moov, moovAtom, epochMillis, zone)
-        return Patched(mvhd, tracks, textDates.size, utcOffsets.size, fields + textDates + utcOffsets)
+        return Patched(mvhd, tracks, textDates, utcOffsets)
     }
 
     /** The `mvhd` creation time of a `moov` buffer as epoch millis, or null when absent/unset/implausible. */
@@ -243,10 +198,10 @@ object Mp4DateWriter {
     /**
      * Rewrites every `samsung.android.utc_offset` value with the offset of [zone] at the new time, in
      * the form the file already uses (`+0100` or `+01:00`); values in any other form are left alone.
-     * Returns where the rewritten values lie.
+     * Returns how many were rewritten.
      */
-    private fun patchUtcOffsets(buf: ByteArray, moovAtom: Atom, epochMillis: Long, zone: ZoneId): List<IntRange> {
-        val patched = ArrayList<IntRange>()
+    private fun patchUtcOffsets(buf: ByteArray, moovAtom: Atom, epochMillis: Long, zone: ZoneId): Int {
+        var patched = 0
         for (data in utcOffsetAtoms(buf, moovAtom)) {
             val current = Mp4Atoms.textPayload(buf, data)?.trimEnd('\u0000') ?: continue
             val formatted = when {
@@ -257,7 +212,7 @@ object Mp4DateWriter {
             if (formatted.size != current.length) continue
             val start = data.bodyOffset.toInt() + 8
             System.arraycopy(formatted, 0, buf, start, formatted.size)
-            patched += start until start + formatted.size
+            patched++
         }
         return patched
     }
@@ -289,23 +244,21 @@ object Mp4DateWriter {
             .flatMap { entry -> Mp4Atoms.childrenOrEmpty(buf, entry).filter { Mp4Atoms.textPayload(buf, it) != null } }
     }
 
-    /** Sets the creation and the modification time of a header; returns where the two lie. */
-    private fun patchHeader(buf: ByteArray, atom: Atom, seconds: Long): IntRange {
+    /** Sets the creation and the modification time of a header. */
+    private fun patchHeader(buf: ByteArray, atom: Atom, seconds: Long) {
         val bb = ByteBuffer.wrap(buf)
         val body = atom.bodyOffset.toInt()
-        return when (val version = buf[body].toInt() and 0xFF) {
+        when (val version = buf[body].toInt() and 0xFF) {
             0 -> {
                 if (atom.bodySize < 12) throw IOException("Damaged atom '${atom.type}'")
                 if (seconds !in 0L..0xFFFFFFFFL) throw IOException("Date outside the range of a 32-bit MP4 header ('${atom.type}')")
                 bb.putInt(body + 4, seconds.toInt())
                 bb.putInt(body + 8, seconds.toInt())
-                body + 4 until body + 12
             }
             1 -> {
                 if (atom.bodySize < 20) throw IOException("Damaged atom '${atom.type}'")
                 bb.putLong(body + 4, seconds)
                 bb.putLong(body + 12, seconds)
-                body + 4 until body + 20
             }
             else -> throw IOException("Unknown version of atom '${atom.type}' ($version)")
         }
@@ -313,16 +266,16 @@ object Mp4DateWriter {
 
     // ---- textual dates (QuickTime keys / iTunes ilst) ----------------------------------------
 
-    /** Rewrites the textual dates, each in its own form; returns where the rewritten ones lie. */
-    private fun patchTextDates(buf: ByteArray, moovAtom: Atom, epochMillis: Long, zone: ZoneId): List<IntRange> {
-        val patched = ArrayList<IntRange>()
+    /** Rewrites the textual dates, each in its own form; returns how many. */
+    private fun patchTextDates(buf: ByteArray, moovAtom: Atom, epochMillis: Long, zone: ZoneId): Int {
+        var patched = 0
         for (data in textDateAtoms(buf, moovAtom)) {
             val start = data.bodyOffset.toInt() + 8
             val length = (data.bodySize - 8).toInt()
             val formatted = inFormOf(String(buf, start, length, Charsets.UTF_8), epochMillis, zone)?.toByteArray(Charsets.UTF_8) ?: continue
             if (formatted.size != length) continue // the file layout must not change
             System.arraycopy(formatted, 0, buf, start, length)
-            patched += start until start + length
+            patched++
         }
         return patched
     }

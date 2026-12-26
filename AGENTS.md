@@ -25,9 +25,12 @@ This holds for writing code and for reviewing it:
 - **The photos still matter.** Losing or damaging a file, or writing to the wrong one, is worth
   preventing whenever ordinary use can lead to it, and that includes the app being closed in the
   middle of a write.
+- **Every change to a photo or a video goes through `files/SafeWriter`**: a changed copy takes the
+  place of the file in one step. Never write into the user's file itself, and do not add
+  journals or repairs at the start of the app.
 - The app is being simplified step by step to match these rules. Code that still goes against
-  them (journals and start-up repairs, what the code that writes still has for storage providers,
-  the lock shared by Geo and Timeline) is going to be removed: do not extend it, and do not report
-  in a review that it is still there.
+  them (a function that goes on working in the background once its screen is left, Timeline
+  correcting the results of Duplicates after a rename) is going to be removed: do not extend it,
+  and do not report in a review that it is still there.
 
 Code, comments, texts on screen, documentation and commit messages are in English.

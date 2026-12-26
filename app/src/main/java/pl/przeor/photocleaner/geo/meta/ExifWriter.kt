@@ -33,25 +33,22 @@ object ExifWriter {
     }
 
     /**
-     * Copies [original] to [work] and writes [gps] into the EXIF of the copy; [original] itself is
-     * not changed. [sourceTags] are the position tags of a photo source, whose position [gps] is:
-     * those among [GPS_TAGS] are copied word for word, and no other tag of the source is taken.
-     * Without them (the source is a video, the position was set by hand) [gps] is written as it
-     * is. Either way the copy holds [gps] afterwards – that place, and that altitude or none – or
-     * this throws.
-     * The caller puts [work] in place of the photo (see [pl.przeor.photocleaner.geo.safety.SafeWriter]).
+     * Writes [gps] into the EXIF of [copy], a copy of the photo. [sourceTags] are the position tags
+     * of a photo source, whose position [gps] is: those among [GPS_TAGS] are copied word for word,
+     * and no other tag of the source is taken. Without them (the source is a video, the position
+     * was set by hand) [gps] is written as it is. Either way the copy holds [gps] afterwards – that
+     * place, and that altitude or none – or this throws.
      */
-    fun prepare(original: File, work: File, gps: GpsData, sourceTags: Map<String, String> = emptyMap()) {
+    fun write(copy: File, gps: GpsData, sourceTags: Map<String, String> = emptyMap()) {
         if (gps.isZero) throw IOException("0, 0 stands for no position, so it cannot be written as one")
-        original.copyTo(work, overwrite = true)
-        val exif = ExifInterface(work.absolutePath)
+        val exif = ExifInterface(copy.absolutePath)
         applyGps(exif, gps, sourceTags)
         try {
             exif.saveAttributes()
         } catch (e: IOException) {
             throw IOException("Writing EXIF failed: ${e.message}", e)
         }
-        if (!holds(ExifInterface(work.absolutePath), gps)) throw IOException("The GPS position does not read back from the photo")
+        if (!holds(ExifInterface(copy.absolutePath), gps)) throw IOException("The GPS position does not read back from the photo")
     }
 
     private fun applyGps(exif: ExifInterface, gps: GpsData, sourceTags: Map<String, String>) {

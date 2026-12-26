@@ -3,6 +3,7 @@ package pl.przeor.photocleaner.timeline.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,8 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
         }
     }
 
+    // A write is finished before another function can be opened.
+    BackHandler(enabled = state.saving) {}
     val pickFolder = rememberFolderPicker(viewModel::openFolder)
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -119,7 +122,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, enabled = !state.saving) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back_to_start))
                     }
                 },

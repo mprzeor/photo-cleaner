@@ -26,16 +26,14 @@
 
     <application
         android:name=".PhotoCleanerApp"
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhotoCleaner">
 
-        <!-- Stops the media provider from transcoding videos on the fly when the app only reads
-             their metadata or a preview frame. -->
+        <!-- Stops the media provider from transcoding videos on the fly when the app reads or
+             copies them. -->
         <property
             android:name="android.media.PROPERTY_MEDIA_CAPABILITIES"
             android:resource="@xml/media_capabilities" />

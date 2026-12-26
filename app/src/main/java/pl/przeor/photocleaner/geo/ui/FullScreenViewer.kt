@@ -1,5 +1,6 @@
 package pl.przeor.photocleaner.geo.ui
 
+import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -258,7 +259,7 @@ private fun VideoPage(file: MediaFile, imageLoader: ImageLoader, isCurrent: Bool
                         val controller = MediaController(ctx)
                         controller.setAnchorView(this)
                         setMediaController(controller)
-                        setVideoURI(file.uri)
+                        setVideoURI(Uri.fromFile(file.file))
                         setOnPreparedListener { start() }
                     }
                 },

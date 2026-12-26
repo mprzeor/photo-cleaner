@@ -1,6 +1,5 @@
 package pl.przeor.photocleaner.timeline.model
 
-import android.net.Uri
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -38,9 +37,6 @@ data class MediaItem(
     val key: String get() = file.path
 
     val name: String get() = file.name
-
-    /** For the code that writes, which goes by addresses. */
-    val uri: Uri get() = Uri.fromFile(file)
 
     val hasMetadataDate: Boolean get() = takenAt != null
 

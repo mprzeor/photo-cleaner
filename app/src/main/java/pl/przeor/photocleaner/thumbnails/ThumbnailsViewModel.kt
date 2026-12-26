@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
@@ -63,7 +62,6 @@ class ThumbnailsViewModel(application: Application) : AndroidViewModel(applicati
         _state.value = ThumbnailsState(target = target, running = true)
         job = viewModelScope.launch {
             try {
-                (app as PhotoCleanerApp).container.startupRecovery.await() // no file is read half-written
                 val (raw, photos) = withContext(Dispatchers.IO) {
                     PhoneFolder.list(folder, subfolders = false) { ensureActive() }.files.map { it.file }
                         .filter { MediaTypes.isImage(it.name) }

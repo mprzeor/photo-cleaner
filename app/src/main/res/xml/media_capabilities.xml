@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Declaring modern formats as supported stops the media provider from transcoding
-     videos on the fly when the app only reads their metadata or a preview frame. -->
+     videos on the fly when the app reads them. A write copies the whole video (files/SafeWriter),
+     and that must be the video itself. -->
 <media-capabilities xmlns:android="http://schemas.android.com/apk/res/android">
     <format android:name="HEVC" supported="true" />
     <format android:name="HDR10" supported="true" />

@@ -2,47 +2,22 @@ package pl.przeor.photocleaner.di
 
 import android.content.ContentResolver
 import android.content.Context
-import android.util.Log
 import pl.przeor.photocleaner.data.prefs.SettingsStore
-import pl.przeor.photocleaner.geo.FixOperations
+import pl.przeor.photocleaner.files.SafeWriter
 import pl.przeor.photocleaner.processing.ScanEngine
-import pl.przeor.photocleaner.timeline.PendingWrites
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** Hand-rolled dependency container; small enough that a DI framework isn't worth it. */
 class AppContainer(context: Context) {
-    val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext
     val contentResolver: ContentResolver get() = appContext.contentResolver
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** Started with the app, before any screen: see [StartupRecovery]. */
-    val startupRecovery = StartupRecovery(
-        scope = appScope,
-        geo = {
-            // First, and before anything new is rescued: the copies an earlier run could only
-            // keep inside the app get another go at the shared storage.
-            runCatching { RecoveredFiles.publishWaiting(appContext) }
-                .onFailure { Log.w(TAG, "Moving rescued copies to the shared storage failed", it) }
-            runCatching { FixOperations(appContext).recover() }
-                .getOrElse { listOf("Checking for interrupted writes failed: ${it.message ?: it.javaClass.simpleName}") }
-        },
-        timeline = {
-            runCatching { PendingWrites.recover(appContext) }
-                .onFailure { Log.e(TAG, "Recovery of interrupted saves failed", it) }
-                .getOrDefault(emptyList())
-        },
-    )
+    /** For Geo and Timeline: every change to a photo or a video goes through it. */
+    val safeWriter = SafeWriter(appContext)
 
     // Duplicates
     val settingsStore = SettingsStore(appContext)
-
-    // A file whose interrupted write is still being repaired must not be fingerprinted half-written.
-    val scanEngine = ScanEngine(appScope, beforeScan = { startupRecovery.await() })
-
-    private companion object {
-        const val TAG = "AppContainer"
-    }
+    val scanEngine = ScanEngine(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 }

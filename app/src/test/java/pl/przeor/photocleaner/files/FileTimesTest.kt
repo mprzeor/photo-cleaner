@@ -2,7 +2,6 @@ package pl.przeor.photocleaner.files
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,21 +33,6 @@ class FileTimesTest {
 
         assertFalse(FileTimes.setModified(file, -1_000L))
         assertTrue("the time the file had was lost", abs(file.lastModified() - moment) < 2_000L)
-    }
-
-    @Test
-    fun `the time a file has now is read from the file`() {
-        val file = temp.newFile("clip.mp4")
-        file.setLastModified(moment)
-
-        assertEquals(file.lastModified(), FileTimes.modifiedOf(file))
-        assertTrue(abs(FileTimes.modifiedOf(file)!! - moment) < 2_000L)
-    }
-
-    @Test
-    fun `a file that is not there has no time, rather than the year 1970`() {
-        // Zero is what the system answers then. Put "back" by an undo, it would date the file 1970.
-        assertNull(FileTimes.modifiedOf(File(temp.root, "gone.mp4")))
     }
 
     @Test

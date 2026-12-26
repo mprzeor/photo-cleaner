@@ -3,10 +3,9 @@ package pl.przeor.photocleaner.timeline.scan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import pl.przeor.photocleaner.di.MediaWrites
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
-import pl.przeor.photocleaner.geo.scan.inParallel
+import pl.przeor.photocleaner.files.inParallel
 import pl.przeor.photocleaner.timeline.meta.MetadataReader
 import pl.przeor.photocleaner.timeline.meta.Parsers
 import pl.przeor.photocleaner.timeline.model.MediaItem
@@ -50,7 +49,7 @@ class FolderScanner {
     private fun toItem(file: File, folder: String): MediaItem {
         val isVideo = MediaTypes.isVideo(file.name)
         val mime = MediaTypes.mimeOf(file.name)
-        val meta = MediaWrites.reading { MetadataReader.readMetadata(file, mime, isVideo) }
+        val meta = MetadataReader.readMetadata(file, mime, isVideo)
         return MediaItem(
             file = file,
             folder = folder,

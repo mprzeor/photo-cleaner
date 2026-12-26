@@ -18,7 +18,6 @@ object Mp4Samples {
         override fun writeFully(position: Long, src: ByteBuffer) {
             src.get(data, position.toInt(), src.remaining())
         }
-        override fun flush() {}
         override fun close() {}
     }
 

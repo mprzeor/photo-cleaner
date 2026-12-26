@@ -1,11 +1,8 @@
 package pl.przeor.photocleaner.timeline.meta
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import pl.przeor.photocleaner.timeline.meta.Mp4DateWriter.NamedZone
@@ -170,111 +167,26 @@ class Mp4DateWriterTest {
             override fun size(): Long = data.size.toLong()
             override fun readFully(position: Long, dst: ByteBuffer) = throw IOException("storage went away")
             override fun writeFully(position: Long, src: ByteBuffer) = throw IOException("storage went away")
-            override fun flush() {}
             override fun close() {}
         }
         assertEquals(NamedZone.NONE, Mp4DateWriter.namedZone(unreadable, may1st, tokyo))
     }
 
-    // ---- a write that fails half-way ---------------------------------------------------------
-
-    @Test
-    fun aWriteThatFailsBetweenTwoHeadersLeavesTheOldDateEverywhere() {
-        val old = Mp4DateWriter.toMp4Seconds(1_600_000_000_000L)
-        val original = Mp4Samples.file(old)
-        val ranges = Mp4DateWriter.writeCreationTime(ByteArrayTarget(original.copyOf()), may1st, tokyo).size
-        assertTrue("the headers and the text dates are separate ranges", ranges > 3)
-
-        for (failAt in 1..ranges) {
-            val target = FlakyTarget(original.copyOf()).apply { this.failAt = failAt }
-            try {
-                Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
-                fail("expected the write to fail")
-            } catch (e: IOException) {
-                assertEquals("storage went away", e.message)
-            }
-            // Not the movie header with the new time and the tracks with the old one.
-            assertArrayEquals("failing at write $failAt", original, target.data)
-        }
-    }
-
-    @Test
-    fun theWriteAndItsUndoGoThroughTheApplierTheyAreGiven() {
-        // In the app that is the journal which settles a write cut short by the app being killed.
-        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L))
-        val target = ByteArrayTarget(original.copyOf())
-        val through = ArrayList<List<BytePatch>>()
-        val applier = PatchApplier { file, patches, verify ->
-            through += patches
-            PatchApplier.Direct.run(file, patches, verify)
-        }
-
-        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo, applier)
-        assertEquals(1, through.size)
-        assertEquals(patches.map { it.offset }, through[0].map { it.offset })
-
-        Mp4DateWriter.revertCreationTime(target, patches, applier)
-        assertEquals(2, through.size)
-        assertEquals(patches.map { it.offset }, through[1].map { it.offset })
-        assertArrayEquals(original, target.data)
-    }
+    // ---- a write that does not read back -----------------------------------------------------
 
     @Test
     fun aVideoWriteThatDoesNotReadBackFails() {
         // Storage that takes the bytes and keeps the old ones.
         val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L))
-        val target = ByteArrayTarget(original.copyOf())
+        val target = object : RandomAccessTarget by ByteArrayTarget(original) {
+            override fun writeFully(position: Long, src: ByteBuffer) = Unit
+        }
         try {
-            Mp4DateWriter.writeCreationTime(target, may1st, tokyo) { _, _, verify -> verify() }
+            Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
             fail("a write that left nothing in the file passed")
         } catch (e: IOException) {
             assertEquals("The video headers differ from the requested date after writing", e.message)
         }
-    }
-
-    @Test
-    fun onlyTheDateFieldsAreWritten() {
-        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L))
-        val target = FlakyTarget(original.copyOf())
-
-        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
-
-        assertEquals(patches.size, target.writes)
-        assertTrue(patches.sumOf { it.new.size } < 200)
-    }
-
-    @Test
-    fun aChangeOfOneSecondStillRecordsWholeFields() {
-        val target = ByteArrayTarget(Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), textDate = null))
-
-        val patches = Mp4DateWriter.writeCreationTime(target, 1_600_000_001_000L, ZoneOffset.UTC)
-
-        // Both times of the two 32-bit headers and of the 64-bit one, although one byte of each time differs.
-        assertEquals(listOf(8, 8, 16), patches.map { it.new.size })
-        assertEquals(6, patches.sumOf { patch -> patch.old.indices.count { patch.old[it] != patch.new[it] } })
-    }
-
-    @Test
-    fun undoingIsRefusedWhenTheRestOfADateFieldWasChangedSince() {
-        val target = ByteArrayTarget(Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), textDate = null))
-        val patches = Mp4DateWriter.writeCreationTime(target, 1_600_000_001_000L, ZoneOffset.UTC)
-
-        // Another program moves the movie's creation time by months: that changes the high bytes
-        // of the field and leaves alone the one byte the write above changed. Putting that byte
-        // back would make a date that neither of the two set.
-        val creationTime = String(target.data, Charsets.ISO_8859_1).indexOf("mvhd") + 8
-        val edited = ByteArrayTarget(target.data.copyOf().also { it[creationTime + 1] = (it[creationTime + 1] + 1).toByte() })
-        val snapshot = edited.data.copyOf()
-        try {
-            Mp4DateWriter.revertCreationTime(edited, patches)
-            fail("an undo into a date someone else has set passed")
-        } catch (expected: FileChangedException) {
-            assertArrayEquals(snapshot, edited.data)
-        }
-
-        // Untouched since, the same write is taken back.
-        Mp4DateWriter.revertCreationTime(target, patches)
-        assertEquals(1_600_000_000_000L, Mp4DateWriter.readCreationTime(target))
     }
 
     @Test
@@ -350,145 +262,12 @@ class Mp4DateWriterTest {
         assertEquals(1, Mp4DateWriter.patchTimes(moov, epochMillis, ZoneOffset.UTC).utcOffsets)
     }
 
-    @Test
-    fun undoingTheReportedPatchesRestoresTheFileByteForByte() {
-        val epochMillis = 1_714_557_600_000L
-        val files = listOf(
-            Mp4Samples.file(0),
-            Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "+0100", samsungUdta = true, samsungTrailer = true),
-            Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "-05:00", manufacturer = "samsung"),
-        )
-        for (original in files) {
-            val target = ByteArrayTarget(original.copyOf())
-            val patches = Mp4DateWriter.writeCreationTime(target, epochMillis, ZoneOffset.ofHours(9))
-            assertFalse(original.contentEquals(target.data))
-            assertTrue(patches.isNotEmpty())
-            // Only header times and date texts change, so the patches stay tiny whatever the size of the file.
-            assertTrue(patches.sumOf { it.new.size } < 200)
-            assertEquals(original.indices.count { original[it] != target.data[it] }, patches.sumOf { p -> p.old.indices.count { p.old[it] != p.new[it] } })
-
-            Mp4DateWriter.revertCreationTime(target, patches)
-            assertArrayEquals(original, target.data)
-        }
-    }
-
-    @Test
-    fun anUndoThatIsAlreadyInTheFileIsDoneAndWritesNothing() {
-        // An earlier undo got as far as its last byte and was stopped before it could say so.
-        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "+0100")
-        val target = ByteArrayTarget(original.copyOf())
-        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
-        assertTrue(patches.isNotEmpty())
-        Mp4DateWriter.revertCreationTime(target, patches)
-        assertArrayEquals(original, target.data)
-
-        var runs = 0
-        var asked = 0
-        Mp4DateWriter.revertCreationTime(target, patches, apply = { _, _, _ -> runs++ }, stillAsLeft = { asked++ })
-
-        assertEquals("nothing is written to a file that is already as it was", 0, runs)
-        assertEquals("and nothing is asked about it", 0, asked)
-        assertArrayEquals(original, target.data)
-    }
-
-    @Test
-    fun theUndoOfAVideoAsksWhatElseTheWriteLeftAndWritesNothingWhenRefused() {
-        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L), utcOffset = "+0100")
-        val target = ByteArrayTarget(original.copyOf())
-        val patches = Mp4DateWriter.writeCreationTime(target, may1st, tokyo)
-        val written = target.data.copyOf()
-        var runs = 0
-
-        try {
-            Mp4DateWriter.revertCreationTime(target, patches, apply = { _, _, _ -> runs++ }, stillAsLeft = { throw FileChangedException() })
-            fail("The undo went ahead although it was refused")
-        } catch (expected: FileChangedException) {
-            assertArrayEquals(written, target.data)
-        }
-        assertEquals(0, runs)
-
-        // Not refused, it goes through, and is asked once.
-        var asked = 0
-        Mp4DateWriter.revertCreationTime(target, patches, stillAsLeft = { asked++ })
-        assertEquals(1, asked)
-        assertArrayEquals(original, target.data)
-    }
-
-    @Test
-    fun undoingAfterTheHeaderWasMovedIsRefusedAndChangesNothing() {
-        val epochMillis = 1_714_557_600_000L
-        val target = ByteArrayTarget(Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L)))
-        val patches = Mp4DateWriter.writeCreationTime(target, epochMillis, ZoneOffset.UTC)
-
-        // What a writer without room to grow the header in place leaves: a new `moov` behind
-        // everything else, and the old one - date bytes and all - turned into a `free` atom.
-        val moved = ByteArrayTarget(withHeaderMovedToTheEnd(target.data))
-        assertEquals(epochMillis, Mp4DateWriter.readCreationTime(moved))
-        val untouched = moved.data.copyOf()
-
-        try {
-            Mp4DateWriter.revertCreationTime(moved, patches)
-            fail("the old bytes would go into the abandoned header and the date would stay")
-        } catch (e: FileChangedException) {
-            // expected
-        }
-        assertArrayEquals(untouched, moved.data)
-    }
-
-    @Test
-    fun undoingStillWorksWhenOnlyTheEndOfTheFileGrew() {
-        val epochMillis = 1_714_557_600_000L
-        val original = Mp4Samples.file(Mp4DateWriter.toMp4Seconds(1_600_000_000_000L))
-        val target = ByteArrayTarget(original.copyOf())
-        val patches = Mp4DateWriter.writeCreationTime(target, epochMillis, ZoneOffset.UTC)
-        val trailer = Mp4Samples.box("free", ByteArray(24))
-        val grown = ByteArrayTarget(target.data + trailer)
-
-        Mp4DateWriter.revertCreationTime(grown, patches)
-
-        assertArrayEquals(original + trailer, grown.data)
-    }
-
-    @Test
-    fun undoingIsRefusedWhenTheFileHasNoHeaderAnyMore() {
-        val target = ByteArrayTarget(Mp4Samples.file(0))
-        val patches = Mp4DateWriter.writeCreationTime(target, 1_714_557_600_000L, ZoneOffset.UTC)
-        val start = target.data.indexOfMoov()
-        "free".toByteArray(Charsets.ISO_8859_1).copyInto(target.data, start + 4)
-
-        try {
-            Mp4DateWriter.revertCreationTime(target, patches)
-            fail("there is no header left to restore the date in")
-        } catch (e: FileChangedException) {
-            // expected
-        }
-    }
-
-    @Test
-    fun writingTheDateTheFileAlreadyHasLeavesNothingToUndo() {
-        val epochMillis = 1_714_557_600_000L
-        val target = ByteArrayTarget(Mp4Samples.file(0))
-        Mp4DateWriter.writeCreationTime(target, epochMillis, ZoneOffset.UTC)
-        val once = target.data.copyOf()
-        assertTrue(Mp4DateWriter.writeCreationTime(target, epochMillis, ZoneOffset.UTC).isEmpty())
-        assertArrayEquals(once, target.data)
-    }
-
     @Test(expected = IOException::class)
     fun rejectsNonMp4Content() {
         Mp4DateWriter.writeCreationTime(ByteArrayTarget(ByteArray(64)), 1_714_557_600_000L, ZoneOffset.UTC)
     }
 
     private fun ByteArray.indexOfMoov(): Int = String(this, Charsets.ISO_8859_1).indexOf("moov") - 4
-
-    /** A copy of this file with its `moov` appended at the end and the old one renamed to `free`. */
-    private fun withHeaderMovedToTheEnd(data: ByteArray): ByteArray {
-        val start = data.indexOfMoov()
-        val size = ByteBuffer.wrap(data).getInt(start)
-        val moved = data + data.copyOfRange(start, start + size)
-        "free".toByteArray(Charsets.ISO_8859_1).copyInto(moved, start + 4)
-        return moved
-    }
 
     /** Creation and modification time (MP4 seconds) of the movie, track and media headers, in file order. */
     private fun headerTimes(data: ByteArray): List<Pair<String, Pair<Long, Long>>> {

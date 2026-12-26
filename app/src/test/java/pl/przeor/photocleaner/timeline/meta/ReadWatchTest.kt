@@ -35,7 +35,6 @@ class ReadWatchTest {
 
         override fun writeFully(position: Long, src: ByteBuffer) = throw IOException("The file is open read-only")
 
-        override fun flush() {}
 
         override fun close() {}
     }

@@ -34,70 +34,45 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
 - **One activity, one navigation graph** (`ui/navigation/AppNavGraph.kt`): `start`, `duplicates`,
   `results`, `geo`, `timeline`, `thumbnails`.
 - **Each function keeps its own folder choice and its own state.** Leaving a function does not
-  stop or reset it: a Duplicates scan lives in `AppContainer`, and the view models of Geo,
-  Timeline and Thumbnails are scoped to the activity, so a running scan or a half-done review is still there
-  when you come back.
-- **Interrupted writes are repaired when the app starts** (`di/StartupRecovery.kt`), before any
-  function opens. Geo puts back files whose write was cut short, then Timeline completes saves
-  that were interrupted. As separate apps each did this for itself on start; in one app the
-  repairs run first so that no function reads or changes a file another one has yet to repair:
-  every scan (Duplicates, Geo, Timeline), Thumbnails and Geo's diagnostics wait for them. What was repaired
-  is reported on the screen of the function it belongs to.
-- **Geo and Timeline write to the same files, so each checks before it writes or undoes.** Every
-  write, undo and start-up repair of either function runs under one lock (`di/MediaWrites.kt`),
-  so two of them never overlap. A scan does not write, but what it read stays on screen, so every
-  file a scan or Thumbnails reads goes through `MediaWrites.reading`: a read
-  that a write came across is done again, and what it gave is not kept. What either function could not finish on a file – for Timeline a
-  whole-file save or an in-place write that was cut short, for Geo a write it could not take
-  back – is settled before either function writes to that file again
-  (`timeline/PendingWrites.kt`), whichever picked folder the file is reached through, and
-  under whichever of the two ids the storage provider has for a file of Documents
-  (`di/DocumentKey.kt`). An undo, in either function, is refused when the file no
-  longer holds what the write left in it – for example a Geo undo after Timeline changed the
-  date of the same photo. What the write left is more than the bytes it changed. Where Geo
-  moved a video's header to the end of the file, it includes the old header left behind as
-  free space, which the undo makes the header in use again. Where Timeline wrote a date in
-  place, it includes the whole date and zone the file gave afterwards, not only the fields
-  that changed. An undo that can never work any more – the file was changed, the
-  copy kept for it is damaged or gone – is not offered again.
-- **A repair never writes over a file it does not recognise, or from a copy it cannot trust.**
-  Before a write that was cut short is completed or taken back, the app checks that its own
-  copy is still what it put away (SHA-256) and that the file is still the one the write was
-  made to. Where only part of a file is rewritten (a video's header, a date in place), the
-  file is recognised by a sample of everything the write does not touch
-  (`di/ContentSample.kt`), because another file can hold the same bytes in the rewritten
-  places. A file that was replaced by another one in the meantime is left as it is, and the
-  copy goes where its owner can find it (`di/RecoveredFiles.kt`): the album
-  `PhotoCleaner recovered` in `Pictures`, `Movies` or `Download`. A copy the album would not
-  take stays in the app's own folder `Android/data/pl.przeor.photocleaner/files/recovered` for
-  the time being: the app tries the album again on every start, and the start screen offers to
-  save such copies to a folder of your choice. A file that merely cannot be reached – its SD card is out, its provider is
-  offline, the folder it was picked through does not answer – is not taken for deleted: the
-  copy waits and the repair is tried again on every start (`timeline/io/Presence.kt`). A file
-  its provider says was deleted is given up, in Geo as in Timeline, and the copy of a photo
-  goes to the same album.
-- **What cannot be read is not taken for empty.** A folder of unfinished writes that cannot be
-  listed, or a record of one that cannot be read right now, stops every write until it can:
-  the unfinished write may belong to the very file about to be written. When the picked folder
-  cannot be listed, the scan fails. When it is a subfolder, the scan goes on without it and says
-  how many were left out, for as long as its result is on screen: Geo in the summary, Timeline
-  above the timeline, Duplicates on the scan card and above the results. A file whose metadata
-  could not be read when the folder was scanned only looks like one without a date or position:
-  Geo leaves it out, and Timeline reads it again before a write and writes only when it then
-  turns out to have no date. Timeline reads every file again before it writes a date, and writes
-  only when the file still holds what the list shows for it, the same date in the same zone or
-  none (`DateWriter.refusal`): the list may be older than a change made by another app. A video
-  that neither the header parser nor the system's reader could open counts as unread, not as one
-  without a date.
-- **A file is looked at once more right before it is written over.** Making the new version
-  of a photo takes a while, and the lock the app writes under does not hold other apps off.
-  Both Geo and Timeline compare the file with what the new version was made from just before
-  the write; when it has changed, nothing is written and the message asks to try again.
+  stop or reset it, and only takes its **Undo** away: a Duplicates scan lives in `AppContainer`, and
+  the view models of Geo, Timeline and Thumbnails are scoped to the activity, so a running scan or a
+  half-done review is still there when you come back.
+- **A photo or a video is changed by putting a changed copy in its place** (`files/SafeWriter.kt`).
+  Geo and Timeline both write this way:
+  1. The original is copied into the app's own storage, for **Undo**.
+  2. A second copy is made in the folder of the file, under the hidden name `.photocleaner.tmp`. The
+     new date or position goes into that copy, is read back from it, and the copy is flushed to storage.
+  3. The copy gets the modification time the file is to have.
+  4. When the size and the modification time of the file are still what they were in step 1, the
+     copy takes its name. That is one step for the file system. Otherwise somebody else has
+     written to the file, and it is left as it is.
+  5. The media library reads the file again.
+
+  The app can be closed at any moment: the name of the file always leads to a whole file, the old
+  one or the new one, so nothing is repaired afterwards. What can stay behind is the hidden copy.
+  It goes with the next write in that folder. The price is time and room: a write copies the file
+  twice, also a long video of which a few bytes change, and as long as the write can be undone the
+  original takes up its size once more (when the app is closed before that, until its next start).
+- **Undo takes back the last write**, until its function is left or the app is closed. A write that
+  fails leaves the undo of the one before it. The original comes back the same way, byte for byte
+  and with its modification time. When somebody else has written to the file since (its size or
+  modification time is another one), the undo is refused and no longer offered.
+- **One thing at a time.** While a write or an undo runs, its screen cannot be left.
+- **What cannot be read is not taken for empty.** When the picked folder cannot be listed, the scan
+  fails. When it is a subfolder, the scan goes on without it and says how many were left out, for as
+  long as its result is on screen: Geo in the summary, Timeline above the timeline, Duplicates on
+  the scan card and above the results. A file whose metadata could not be read when the folder was
+  scanned only looks like one without a date or position: Geo leaves it out, and Timeline reads it
+  again before a write and writes only when it then turns out to have no date. Timeline reads every
+  file again before it writes a date, and writes only when the file still holds what the list shows
+  for it, the same date in the same zone or none (`DateWriter.refusal`): the list may be older than
+  a change made by another app. A video that neither the header parser nor the system's reader could
+  open counts as unread, not as one without a date.
 - **Code layout:** the duplicate finder sits directly in `pl.przeor.photocleaner`, Geo in
-  `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`. Neither depends
-  on the duplicate finder. They meet in two places only: each settles what the other left
-  unfinished on a file before it writes to it (`timeline/PendingWrites.kt`,
-  `geo/GeoBackups.kt`), and Timeline's scanner reads several files at once with Geo's `inParallel`.
+  `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`, Thumbnails in
+  `pl.przeor.photocleaner.thumbnails`. What they share is in `files/`. They need nothing from
+  each other, with one exception: after a rename Timeline takes the file out of the results of
+  Duplicates.
 
 ## Permissions and network
 
@@ -109,11 +84,6 @@ The app asks for the first three once, before the start screen, and does not go 
 | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` | all functions | Android grants the next one only together with them. |
 | `ACCESS_MEDIA_LOCATION` | all functions | Without it Android removes the location from what the app reads: files that have one would look as if they had none, and copies of them would lose it. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
-
-A copy the app has to set aside (see above) is added to the shared `Pictures`, `Movies` or
-`Download` folder through MediaStore, which needs no permission. The app's own `recovered` folder
-is left out of Android's backup and device transfer (`res/xml/data_extraction_rules.xml`), like
-the safety copies its content comes from.
 
 The app's own code sends no file and no metadata anywhere; the only network traffic is map tiles
 while the Geo map is open. MediaPipe (used by Geo to compare how files look) would by default
@@ -150,7 +120,7 @@ repository and downloads Gradle 9.9.4 on first use.
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`. The unit tests run on the JVM, without a phone,
-and cover all four functions and the start-up repair. For the duplicate finder that is the image
+and cover all four functions and the shared write. For the duplicate finder that is the image
 hashes, the matching rules, the grouping and the EXIF date reader; the scan itself and the screens
 are not covered.
 
@@ -185,19 +155,15 @@ app/src/main/java/pl/przeor/photocleaner/
 ├─ PhotoCleanerApp.kt          Application: AppContainer, app-wide image loader
 ├─ MainActivity.kt
 ├─ di/
-│  ├─ AppContainer.kt          hand-rolled DI: SettingsStore, ScanEngine, StartupRecovery (app-scoped)
-│  ├─ StartupRecovery.kt       repairs interrupted writes of Geo and Timeline before any function opens
-│  ├─ MediaWrites.kt           the one lock every write, undo and repair of Geo and Timeline holds
-│  ├─ DocumentKey.kt           tells that two addresses mean one file, whichever picked folder they go through
-│  ├─ ContentSample.kt         a sample of what a write leaves alone, to tell the file from another one later
-│  └─ RecoveredFiles.kt        where copies go that can no longer be written where they belong
+│  └─ AppContainer.kt          hand-rolled DI: SafeWriter, SettingsStore, ScanEngine (app-scoped)
 ├─ files/                      the files in the phone's storage, for all functions
 │  ├─ PhoneFolder.kt           the picked folder: its path, its name on screen, what is in it, renaming a file
 │  ├─ MediaTypes.kt            what is a photo and what a video, by the ending of the name
 │  ├─ StorageAccess.kt         the permissions
 │  ├─ MediaLibrary.kt          a file's address in MediaStore, whether it is in the Trash, having it indexed again
+│  ├─ SafeWriter.kt            every change to a photo or a video, and its undo
 │  ├─ FileTimes.kt             a file's modification time
-│  └─ FileAddress.kt           opening a file by its `file://` address, for the write code
+│  └─ Parallel.kt              reading several files at once
 ├─ ui/
 │  ├─ start/AccessGate.kt      asks for the permissions before anything else
 │  ├─ start/StartScreen.kt     the start screen: choice between the four functions
@@ -218,12 +184,12 @@ app/src/main/java/pl/przeor/photocleaner/
 │  └─ prefs/SettingsStore.kt   folder, recursive flag, MatchSettings persistence
 ├─ processing/ScanEngine.kt    Duplicates: scan orchestration + ScanState (Idle/Running/Done/Error)
 ├─ geo/                        Geo - see docs/geo.md
-│  ├─ GeoFinderViewModel.kt, FixOperations.kt, GeoBackups.kt, ReviewCounts.kt, UiState.kt
-│  ├─ meta/  model/  safety/  scan/  vision/
+│  ├─ GeoFinderViewModel.kt, FixOperations.kt, ReviewCounts.kt, UiState.kt
+│  ├─ meta/  model/  scan/  vision/
 │  └─ ui/                      GeoFinderApp (root), ReviewScreen, LocationPicker, FullScreenViewer
 ├─ timeline/                   Timeline - see docs/timeline.md
 │  ├─ TimelineViewModel.kt, UiState.kt
-│  ├─ io/  meta/  model/  scan/
+│  ├─ meta/  model/  scan/
 │  └─ ui/                      TimelineApp (root), TimelineGrid, dialogs
 └─ thumbnails/                 Thumbnails - see docs/thumbnails.md
 ```
@@ -299,8 +265,7 @@ Loose preset.
    the scan (`ScanState.Error`); a subfolder that cannot be listed is left out and counted
    (`ScanState.Done.unreadableFolders`). Hidden names are skipped, and with them the photos in the system Trash.
 2. `min(cores, 6)` worker coroutines run `FeatureExtractor` on every file. Nothing is remembered between scans:
-   each one reads all the files. Each file is read through `MediaWrites.reading`: a read that a write of Geo or
-   Timeline came across is done again.
+   each one reads all the files.
 3. Progress (`ScanState.Running`) is published after every image; `ScanState.Done` carries the feature list.
 4. `ResultsViewModel` combines that list with the debounced `MatchSettings` and runs `DuplicateGrouper`
    with `mapLatest`, so dragging a slider cancels stale computations.

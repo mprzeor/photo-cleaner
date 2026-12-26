@@ -68,7 +68,7 @@ class ExifWriterTest {
     }
 
     private fun prepared(original: File, gps: GpsData = warsaw, sourceTags: Map<String, String> = emptyMap()): File =
-        File(temp.root, "work.tmp").also { ExifWriter.prepare(original, it, gps, sourceTags) }
+        File(temp.root, "copy.jpg").also { ExifWriter.write(original.copyTo(it, overwrite = true), gps, sourceTags) }
 
     @Test
     fun `the position goes into a jpeg and the picture itself is untouched`() {
@@ -325,7 +325,7 @@ class ExifWriterTest {
         } catch (e: IOException) {
             assertTrue(e.message, e.message!!.contains("no position"))
         }
-        assertFalse("nothing was prepared", File(temp.root, "work.tmp").exists())
+        assertArrayEquals("nothing was written", original.readBytes(), File(temp.root, "copy.jpg").readBytes())
     }
 
     @Test

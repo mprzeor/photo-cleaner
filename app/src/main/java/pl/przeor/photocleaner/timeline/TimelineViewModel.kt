@@ -21,12 +21,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
-import pl.przeor.photocleaner.di.MediaWrites
+import pl.przeor.photocleaner.files.FileChangedException
 import pl.przeor.photocleaner.files.FileTimes
 import pl.przeor.photocleaner.files.PhoneFolder
-import pl.przeor.photocleaner.timeline.io.ReplaceJournal
+import pl.przeor.photocleaner.files.SafeWriter
 import pl.przeor.photocleaner.timeline.meta.DateWriter
-import pl.przeor.photocleaner.timeline.meta.FileChangedException
 import pl.przeor.photocleaner.timeline.meta.MetadataReader
 import pl.przeor.photocleaner.timeline.meta.Parsers
 import pl.przeor.photocleaner.timeline.model.MediaItem
@@ -50,43 +49,21 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * The last date change, kept so it can be taken back: [item] is the file right after the
-     * change, [previous] the file as the list showed it before. An undo also restores the
-     * modification time the file had right before the write ([modifiedBefore]), which is not
-     * always the one [previous] remembers from the scan.
+     * change, [previous] the file as the list showed it before.
      */
-    private class UndoRecord(val token: Long, val item: MediaItem, val undo: DateWriter.Undo, val previous: MediaItem, val modifiedBefore: Long)
+    private class UndoRecord(val token: Long, val item: MediaItem, val written: SafeWriter.Written, val previous: MediaItem)
 
     private var lastUndo: UndoRecord? = null
     private var undoCounter = 0L
-    /** Private copies of originals that were replaced as a whole; only the latest change keeps one. */
-    private val undoDir: File get() = File(getApplication<Application>().noBackupFilesDir, UNDO_DIR)
 
     private val app: Application get() = getApplication()
+    private val writer: SafeWriter get() = (app as PhotoCleanerApp).container.safeWriter
 
     /** Files whose date was changed while a scan was running; the scan may have read them before the change. */
     private val changedDuringScan = HashMap<String, MediaItem>()
 
     init {
-        val restored = restoreFolder()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { undoDir.deleteRecursively() } // undo does not survive a restart
-            // A save cut short by the app being killed is completed when the app starts, before the
-            // files are read again (see StartupRecovery). This waits for that and reports what it did.
-            val recovered = (app as PhotoCleanerApp).container.startupRecovery.timelineRecovered()
-            if (recovered.isNotEmpty()) send(recovered.joinToString("\n") { recoveryMessage(it) })
-            if (restored) rescan()
-        }
-    }
-
-    private fun recoveryMessage(recovered: ReplaceJournal.Recovered): String = when (recovered.state) {
-        ReplaceJournal.Recovered.State.FINISHED -> app.getString(R.string.recovered_finished, recovered.name)
-        ReplaceJournal.Recovered.State.PENDING -> app.getString(R.string.recovered_pending, recovered.name)
-        ReplaceJournal.Recovered.State.RESCUED -> app.getString(R.string.recovered_rescued, recovered.name, recovered.detail.orEmpty())
-        ReplaceJournal.Recovered.State.SALVAGED -> app.getString(R.string.recovered_salvaged, recovered.name, recovered.detail.orEmpty())
-        ReplaceJournal.Recovered.State.REPLACED -> app.getString(R.string.recovered_replaced, recovered.name, recovered.detail.orEmpty())
-        ReplaceJournal.Recovered.State.REVERTED -> app.getString(R.string.recovered_reverted, recovered.name)
-        ReplaceJournal.Recovered.State.CHANGED -> app.getString(R.string.recovered_changed, recovered.name)
-        ReplaceJournal.Recovered.State.DAMAGED -> app.getString(R.string.recovered_damaged)
+        if (restoreFolder()) rescan()
     }
 
     /** Shows the folder picked last time; false when there is none (any more). The caller starts the scan. */
@@ -98,9 +75,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     fun openFolder(folder: File) {
         // A change or an undo that is under way belongs to the folder on screen: its result goes
-        // into that list, and the undo is still reading the copy of the original that forgetting
-        // it below would delete. The menu does not offer the change meanwhile; this is for a
-        // picker that was already open.
+        // into that list. The menu does not offer the change meanwhile; this is for a picker that
+        // was already open.
         if (_state.value.saving) {
             send(app.getString(R.string.folder_change_while_saving))
             return
@@ -122,8 +98,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             changedDuringScan.clear()
             _state.update { it.copy(scan = ScanProgress(FolderScanner.Phase.LISTING, 0, 0), error = null) }
             try {
-                // Not before the start-up repairs are done, whichever way the scan was started.
-                (app as PhotoCleanerApp).container.startupRecovery.await()
                 val job = coroutineContext.job
                 val scanned = scanner.scan(folder) { phase, done, total ->
                     // Called from the scanner's worker threads. A scan that was cancelled (another
@@ -226,13 +200,11 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         }
         val wholeSeconds = Math.floorDiv(finalTime, 1000L) * 1000L
         val token = ++undoCounter
-        val backup = File(undoDir, "$token.orig")
         viewModelScope.launch {
             _state.update { it.copy(saving = true) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    undoDir.mkdirs()
-                    val outcome = DateWriter.write(app, pending.item, wholeSeconds, zone, backup)
+                    val outcome = DateWriter.write(writer, pending.item, wholeSeconds, zone)
                     // The date is in the file from here on. Failing to read the file again must not turn
                     // that into a failed change: the user would be told so and lose the way to undo it.
                     val updated = try {
@@ -246,14 +218,13 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             }
             result.fold(
                 onSuccess = { (outcome, updated) ->
-                    forgetUndo()
-                    lastUndo = UndoRecord(token, updated, outcome.undo, pending.item, outcome.modifiedBefore)
+                    lastUndo = UndoRecord(token, updated, outcome.written, pending.item)
                     _state.update { s ->
                         s.withItems(s.items.map { if (it.key == updated.key) updated else it })
                             .copy(pending = null, saving = false, undoName = updated.name)
                     }
                     keepOverScan(folder, updated)
-                    val message = when (outcome.fileTime) {
+                    val message = when (outcome.written.fileTime) {
                         FileTimes.Result.UPDATED -> app.getString(R.string.date_changed_with_file_time, updated.name)
                         FileTimes.Result.FAILED -> app.getString(R.string.date_changed_file_time_failed, updated.name)
                     }
@@ -261,7 +232,6 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                 },
                 onFailure = { e ->
                     Log.e(TAG, "Date change failed for ${pending.item.name}", e)
-                    backup.delete()
                     // The file turned out not to hold the date the list shows for it: show what it
                     // holds, so that the user sees what a change would replace before asking again.
                     val seen = if (e is DateWriter.UnseenDateException) {
@@ -297,8 +267,7 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(saving = true, undoName = null) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    // Refuses (FileChangedException) unless the file still holds what the change left in it.
-                    val fileTime = DateWriter.revert(app, record.item, record.undo, record.modifiedBefore)
+                    val fileTime = writer.undo(record.written)
                     // The file is back as it was from here on, whether or not it can be read again right now.
                     val restored = try {
                         scanner.reload(record.item)
@@ -320,10 +289,8 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
                 },
                 onFailure = { e ->
                     Log.e(TAG, "Undo failed for ${record.item.name}", e)
-                    // A failure before anything was written – the storage is out, an earlier
-                    // unfinished write is in the way – leaves the undo, and the copy of the
-                    // original it needs, for another try.
-                    if (record.undo.stillPossibleAfter(e)) {
+                    // A failure of the storage leaves the undo for another try; a file that was changed since does not.
+                    if (writer.canUndo(record.written)) {
                         _state.update { it.copy(saving = false, undoName = record.item.name) }
                     } else {
                         forgetUndo()
@@ -353,13 +320,10 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(saving = true, detailsKey = null) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val renamed = MediaWrites.exclusive {
-                        PendingWrites.finish(app, item.uri) // what is unfinished would not be found under the new name
-                        // The list may be behind the file, and the name is made of the date in it.
-                        val fresh = MetadataReader.readMetadata(item.file, item.mime, item.isVideo)
-                        DateWriter.refusal(item, fresh)?.let { throw it }
-                        PhoneFolder.rename(item.file, newName)
-                    }
+                    // The list may be behind the file, and the name is made of the date in it.
+                    val fresh = MetadataReader.readMetadata(item.file, item.mime, item.isVideo)
+                    DateWriter.refusal(item, fresh)?.let { throw it }
+                    val renamed = PhoneFolder.rename(item.file, newName)
                     // Neither name may stand in the results of Duplicates for the file that had it before.
                     (app as PhotoCleanerApp).container.scanEngine.removeFeatures(setOf(item.file.path, renamed.path))
                     scanner.reload(item.copy(file = renamed))
@@ -389,9 +353,14 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         if (_state.value.folder == folder && scanJob?.isActive == true) changedDuringScan[changed.key] = changed
     }
 
+    /** Timeline's screen is gone. The list stays for when it is opened again, the undo does not. */
+    fun onLeft() {
+        if (!_state.value.saving) forgetUndo()
+    }
+
     /** Drops the pending undo (and the copy of the original it may hold). */
     private fun forgetUndo() {
-        (lastUndo?.undo as? DateWriter.Undo.Original)?.file?.delete()
+        lastUndo?.let { writer.forget(it.written) }
         lastUndo = null
         _state.update { if (it.undoName == null) it else it.copy(undoName = null) }
     }
@@ -416,6 +385,5 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
         const val TAG = "TimelineViewModel"
         const val PREFS = "phototimeline"
         const val KEY_FOLDER = "folder_path"
-        const val UNDO_DIR = "undo"
     }
 }

@@ -1,6 +1,5 @@
 package pl.przeor.photocleaner.geo.model
 
-import android.net.Uri
 import pl.przeor.photocleaner.geo.vision.VisualSignature
 import java.io.File
 
@@ -27,9 +26,6 @@ data class MediaFile(
     val metadataRead: Boolean = true,
 ) : MatchableFile {
     override val name: String get() = file.name
-
-    /** For the code that writes, which goes by addresses. */
-    val uri: Uri get() = Uri.fromFile(file)
 
     override val hasGps: Boolean get() = gps != null
 

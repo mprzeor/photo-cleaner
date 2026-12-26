@@ -1,7 +1,5 @@
 package pl.przeor.photocleaner.geo.meta
 
-import java.io.File
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
 /** Builders for tiny synthetic MP4 files used by the writer tests. */
@@ -34,11 +32,6 @@ object Mp4TestSupport {
     val ftyp: ByteArray = atom("ftyp", "isom".toByteArray(latin1), ByteArray(4), "isommp42".toByteArray(latin1))
     val payload: ByteArray = ByteArray(5000) { (it * 31 % 251).toByte() }
     val mdat: ByteArray = atom("mdat", payload)
-
-    fun <T> withTarget(file: File, block: (RandomAccessTarget) -> T): T {
-        val raf = RandomAccessFile(file, "rw")
-        return ChannelTarget(raf.channel, raf.channel, listOf(raf)).use(block)
-    }
 
     fun topLevel(bytes: ByteArray) = Mp4Atoms.parseChildren(bytes, 0, bytes.size)
 
