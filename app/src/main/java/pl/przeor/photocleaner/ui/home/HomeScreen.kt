@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,17 +44,13 @@ import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.processing.ScanState
 import pl.przeor.photocleaner.ui.common.ProgressDialog
 import pl.przeor.photocleaner.ui.common.formatDuration
-import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 import pl.przeor.photocleaner.ui.common.unreadableFoldersNote
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit) {
-    val folder by vm.folder.collectAsStateWithLifecycle()
     val recursive by vm.recursive.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
-
-    val pickFolder = rememberFolderPicker(vm::onFolderPicked, startAt = folder)
 
     // Jump to results exactly once when a scan we watched finishes.
     var wasRunning by rememberSaveable { mutableStateOf(false) }
@@ -104,7 +99,7 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = folder?.let { PhoneFolder.label(it) } ?: "No folder selected",
+                            text = vm.folder?.let { PhoneFolder.label(it) } ?: stringResource(R.string.no_folder),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2,
@@ -119,19 +114,13 @@ fun HomeScreen(vm: HomeViewModel, onShowResults: () -> Unit, onBack: () -> Unit)
                         )
                         Switch(checked = recursive, onCheckedChange = vm::setRecursive)
                     }
-                    OutlinedButton(
-                        onClick = pickFolder,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (folder == null) "Choose folder" else "Change folder")
-                    }
                 }
             }
 
             // --- Start -------------------------------------------------------------
             Button(
                 onClick = vm::startScan,
-                enabled = folder != null,
+                enabled = vm.folder != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),

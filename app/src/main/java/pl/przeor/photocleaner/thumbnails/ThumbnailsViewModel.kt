@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.przeor.photocleaner.PhotoCleanerApp
 import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
@@ -41,12 +42,14 @@ data class ThumbnailsState(
 class ThumbnailsViewModel(application: Application) : AndroidViewModel(application) {
     private val app: Application get() = getApplication()
     private val maker = ThumbnailMaker(application)
+    val folder: File? = (application as PhotoCleanerApp).container.settingsStore.folder
     private val _state = MutableStateFlow(ThumbnailsState())
     val state: StateFlow<ThumbnailsState> = _state.asStateFlow()
     private var job: Job? = null
 
-    /** Makes a thumbnail of every photo that is directly in the picked [folder]. */
-    fun start(folder: File) {
+    /** Makes a thumbnail of every photo that is directly in the [folder]. */
+    fun start() {
+        val folder = folder ?: return
         val name = folder.name
         val target = ThumbnailNames.targetOf(name)
         if (target == null) {

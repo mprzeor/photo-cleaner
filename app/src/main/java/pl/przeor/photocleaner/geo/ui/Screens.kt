@@ -26,10 +26,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import pl.przeor.photocleaner.R
 import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.UiState
 import pl.przeor.photocleaner.geo.scan.FolderScanner
@@ -38,7 +40,6 @@ import pl.przeor.photocleaner.ui.common.ProgressDialog
 @Composable
 fun StartScreen(
     state: UiState.Idle,
-    onPickFolder: () -> Unit,
     onScan: () -> Unit,
     onDiagnostics: () -> Unit,
     onDismissDiagnostics: () -> Unit,
@@ -51,7 +52,7 @@ fun StartScreen(
         Text("Fill in missing locations", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Text(
-            "Choose a folder with photos and videos. The app searches it together with all its subfolders, finds the files " +
+            "The app searches the folder together with all its subfolders, finds the photos and videos " +
                 "without a location (or with the position 0, 0) and for each of them proposes up to four files from the same " +
                 "folder tree with a similar name, taken within 30 s or nearest in time and – regardless of date and name – up to " +
                 "four files that look alike (neural model plus colors and composition). Match copies only the GPS position into " +
@@ -64,16 +65,12 @@ fun StartScreen(
         Spacer(Modifier.height(32.dp))
         Text("Folder:", style = MaterialTheme.typography.labelLarge)
         Text(
-            state.folder?.let { PhoneFolder.label(it) } ?: "not selected",
+            state.folder?.let { PhoneFolder.label(it) } ?: stringResource(R.string.no_folder),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onPickFolder) {
-            Text(if (state.folder == null) "Choose folder" else "Change folder")
-        }
-        Spacer(Modifier.height(8.dp))
         Button(onClick = onScan, enabled = state.folder != null) { Text("Scan folder") }
 
         if (state.folder != null) {
@@ -120,7 +117,7 @@ fun ScanningScreen(state: UiState.Scanning, onCancel: () -> Unit) = ProgressDial
 )
 
 @Composable
-fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onPickFolder: () -> Unit, onUndo: () -> Unit, onBack: () -> Unit) {
+fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onUndo: () -> Unit, onBack: () -> Unit) {
     val s = state.summary
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
@@ -163,8 +160,6 @@ fun DoneScreen(state: UiState.Done, onRescan: () -> Unit, onPickFolder: () -> Un
         }
         Spacer(Modifier.height(32.dp))
         Button(onClick = onRescan, enabled = !state.busy) { Text("Scan again") }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onPickFolder, enabled = !state.busy) { Text("Choose another folder") }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onBack, enabled = !state.busy) { Text("Start screen") }
     }

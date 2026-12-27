@@ -81,6 +81,7 @@ private val ViewerStateSaver = Saver<ViewerState?, ArrayList<String>>(
 fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
     val groups by vm.groups.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val withoutOriginal by vm.withoutOriginal.collectAsStateWithLifecycle()
     val computing by vm.computing.collectAsStateWithLifecycle()
     val totalPhotos by vm.totalPhotos.collectAsStateWithLifecycle()
     val unreadableFolders by vm.unreadableFolders.collectAsStateWithLifecycle()
@@ -153,6 +154,7 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
                     items(groups, key = { it.id }) { group ->
                         GroupCard(
                             group = group,
+                            withoutOriginal = withoutOriginal,
                             onOpen = { photo ->
                                 viewerState = ViewerState(
                                     groupKeys = group.items.mapTo(HashSet()) { it.key },
@@ -182,6 +184,7 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
             }
             PhotoViewer(
                 group = group,
+                withoutOriginal = withoutOriginal,
                 initialKey = vs.initialKey,
                 snackbarHostState = snackbarHostState,
                 onMoveToTrash = vm::requestTrash,
@@ -279,7 +282,7 @@ private fun EmptyState(totalPhotos: Int, incompleteScan: Boolean, onOpenFilters:
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (incompleteScan) "Go back and scan again once the other subfolders can be opened." else "Go back, pick a folder and start a scan.",
+                if (incompleteScan) "Go back and scan again once the other subfolders can be opened." else "Go back and start a scan, or choose another folder on the start screen.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )

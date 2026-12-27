@@ -21,7 +21,7 @@ metadata.
 
 ## How it works
 
-1. **Choose folder** – a folder of the phone's own storage. The app remembers it between runs.
+1. The folder is the one chosen on the app's start screen.
 2. **Scan folder** – the app lists the media files in the picked folder and in all its
    subfolders, however deep. Hidden folders (the name starts with a dot, e.g. `.thumbnails`) are
    not searched; a subfolder that cannot be read is left out and counted in the summary. A new

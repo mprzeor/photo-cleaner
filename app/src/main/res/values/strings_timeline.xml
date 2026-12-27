@@ -1,16 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Texts of the Timeline function. -->
-    <string name="pick_folder">Choose folder</string>
-    <string name="change_folder">Change folder</string>
     <string name="rescan">Read the folder again</string>
     <string name="filter_undated">Show only files without a date</string>
     <string name="order_newest_first">Newest first</string>
     <string name="order_oldest_first">Oldest first</string>
     <string name="more">More</string>
 
-    <string name="empty_title">Choose a folder with photos and videos</string>
-    <string name="empty_body">The app scans it (including subfolders), reads the capture dates from the metadata and lays the files out on a timeline.</string>
     <string name="no_media">No photos or videos were found in this folder.</string>
     <string name="no_media_readable">No photos or videos were found in the folders that could be read.</string>
     <plurals name="unreadable_folders">

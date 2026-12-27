@@ -23,8 +23,9 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
 - **Access first** (`ui/start/AccessGate.kt`): the app asks for access to all files and to photos and
   videos with their location before it shows anything else, see
   [Permissions and network](#permissions-and-network).
-- **Start screen** (`ui/start/StartScreen.kt`): one card per function. The Back arrow in a
-  function's title bar, or the system Back gesture, returns to it.
+- **Start screen** (`ui/start/StartScreen.kt`): the folder, one for all functions, and below it one
+  card per function. The cards can be tapped once a folder is chosen. The Back arrow in a function's
+  title bar, or the system Back gesture, returns here, and only here the folder can be changed.
 - **Files are read right where they are** (`files/`): all functions list folders and open files with
   the same small code, by their path in the phone's storage. The system's folder picker is used only
   to choose the folder (`ui/common/FolderPicker.kt`). One opened there through a shortcut such as
@@ -38,9 +39,8 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   phone's screen stays on during a scan.
 - **Leaving a function for the start screen ends it.** Its view model goes, and with it the results
   of the scan, an unfinished Geo review (after a question) and the **Undo**; what was written stays
-  in the files. Only choices are remembered: the folder, for each function its own (Thumbnails asks
-  every time), and in Duplicates also the subfolders switch and the matching rules. So no function
-  ever shows what another one has changed since.
+  in the files. Only choices are remembered: the folder, and for Duplicates the subfolders switch and
+  the matching rules. So no function ever shows what another one has changed since.
 - **A photo or a video is changed by putting a changed copy in its place** (`files/SafeWriter.kt`).
   Geo and Timeline both write this way:
   1. The original is copied into the app's own storage, for **Undo**.
@@ -169,7 +169,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  └─ Parallel.kt              reading several files at once
 ├─ ui/
 │  ├─ start/AccessGate.kt      asks for the permissions before anything else
-│  ├─ start/StartScreen.kt     the start screen: choice between the four functions
+│  ├─ start/StartScreen.kt     the start screen: the folder and the choice between the four functions
 │  ├─ navigation/AppNavGraph.kt
 │  ├─ home/                    Duplicates: HomeScreen, HomeViewModel
 │  ├─ results/                 Duplicates: ResultsScreen, ResultsViewModel, GroupCard, FilterSheet
@@ -181,10 +181,11 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ FeatureExtractor.kt      decode small bitmap → HashResult + EXIF → ImageFeatures
 │  ├─ DuplicateGrouper.kt      union-find grouping under MatchSettings (cancellable)
 │  ├─ MatchSettings.kt         filter model + presets + chip labels
+│  ├─ EditedPhoto.kt           photos edited in Lightroom (_lr) and their originals in _raw
 │  └─ Model.kt                 ImageFeatures, DuplicateGroup
 ├─ data/                       Duplicates
 │  ├─ media/ExifReader.kt      GPS + DateTimeOriginal
-│  └─ prefs/SettingsStore.kt   folder, recursive flag, MatchSettings persistence
+│  └─ prefs/SettingsStore.kt   the folder of all functions, recursive flag, MatchSettings persistence
 ├─ processing/ScanEngine.kt    Duplicates: scan orchestration + ScanState (Idle/Running/Done/Error)
 ├─ geo/                        Geo - see docs/geo.md
 │  ├─ GeoFinderViewModel.kt, FixOperations.kt, ReviewCounts.kt, UiState.kt
@@ -204,8 +205,7 @@ app/src/main/java/pl/przeor/photocleaner/
 ### Screens
 
 **Duplicates home**
-- Pick a folder of the phone.
-- "Include subfolders" toggle.
+- The folder chosen on the start screen, and an "Include subfolders" toggle.
 - **Start scan** → progress with the number of photos done and of unreadable files, and a Cancel button.
 - A picked folder that cannot be listed ends the scan with an error. Subfolders that cannot be listed are left out, and the finished scan says how many: their photos were not compared with anything.
 - When the scan finishes the app jumps to the results screen automatically.
@@ -215,7 +215,12 @@ app/src/main/java/pl/przeor/photocleaner/
 - Below it, for as long as the results are shown, a note with the number of subfolders the scan could not read (when there were any).
 - One card per group, best photo first (highest resolution, then largest file). Thumbnails show resolution, size, date and a GPS marker.
 - Tap a photo to open it full screen (`PhotoViewer`): swipe through the photos of its group, each with its
-  resolution, size and date.
+  path and name, resolution, size and date.
+- **A photo edited in Lightroom cannot be deleted** (`analysis/EditedPhoto.kt`): one with `_lr` in its name, the
+  user's mark. It has a frame, in the group and full screen, there is no bin button, and it is not counted as
+  reclaimable. The frame is green when the folder `_raw` next to the photo holds the original, a photo of the same
+  name without `_lr` (`a.dng` or `a.jpg` for `a_lr.jpg`), and red when it does not. The original itself can be
+  deleted like any other photo, and the frame turns red once the last one is gone (`a.dng` and `a.jpg` may both be there).
 - **Move to Trash** in the viewer moves the photo on screen to the system Trash, after the
   system's own confirmation. Nothing is deleted outright: the photo can be restored from the gallery's bin until
   the system empties it. It leaves the results once MediaStore says that it is in the Trash.
@@ -234,7 +239,7 @@ app/src/main/java/pl/przeor/photocleaner/
 | Phase | Cost | Depends on filters? | Where |
 |---|---|---|---|
 | **Feature extraction** – decode, aHash, dHash, pHash, colour histogram, EXIF GPS + time | expensive (I/O + decode per photo) | **No** – everything is always computed | `ScanEngine` / `FeatureExtractor`, kept in memory until the next scan or until Duplicates is left |
-| **Matching** – compare the features pairwise, union‑find into groups | cheap (bit ops in memory) | **Yes** | `DuplicateGrouper`, re‑run on every filter change |
+| **Matching** – compare the features pairwise, union‑find into groups | cheap (bit ops in memory, and the names in the `_raw` folders when there are edited photos) | **Yes** | `DuplicateGrouper` and `EditedPhoto`, re‑run on every filter change |
 
 Because extraction never depends on which algorithm you choose, all fingerprints are computed once per scan and the
 filters only affect the cheap step. The user can therefore flip algorithms, drag thresholds or toggle GPS/time on the

@@ -12,18 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,7 +62,6 @@ import pl.przeor.photocleaner.timeline.TimelineViewModel
 import pl.przeor.photocleaner.timeline.model.MediaItem
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
 import pl.przeor.photocleaner.ui.common.ProgressDialog
-import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,7 +87,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
         }
     }
 
-    val pickFolder = rememberFolderPicker(viewModel::openFolder)
     var menuOpen by remember { mutableStateOf(false) }
 
     val visibleItems = remember(state.items, state.showOnlyUndated) {
@@ -123,17 +118,15 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (state.folder != null) {
-                        IconToggleButton(checked = state.showOnlyUndated, onCheckedChange = { viewModel.toggleUndatedFilter() }) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = stringResource(R.string.filter_undated),
-                                tint = if (state.showOnlyUndated) UndatedRed else LocalContentColor.current,
-                            )
-                        }
-                        IconButton(onClick = viewModel::rescan) {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.rescan))
-                        }
+                    IconToggleButton(checked = state.showOnlyUndated, onCheckedChange = { viewModel.toggleUndatedFilter() }) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = stringResource(R.string.filter_undated),
+                            tint = if (state.showOnlyUndated) UndatedRed else LocalContentColor.current,
+                        )
+                    }
+                    IconButton(onClick = viewModel::rescan) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.rescan))
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
@@ -141,23 +134,14 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.change_folder)) },
+                                text = {
+                                    Text(stringResource(if (state.newestFirst) R.string.order_oldest_first else R.string.order_newest_first))
+                                },
                                 onClick = {
                                     menuOpen = false
-                                    pickFolder()
+                                    viewModel.toggleOrder()
                                 },
                             )
-                            if (state.folder != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(if (state.newestFirst) R.string.order_oldest_first else R.string.order_newest_first))
-                                    },
-                                    onClick = {
-                                        menuOpen = false
-                                        viewModel.toggleOrder()
-                                    },
-                                )
-                            }
                             state.undoName?.let { name ->
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.menu_undo, name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -193,7 +177,6 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                 )
             }
             when {
-                state.folder == null -> EmptyState(onPick = pickFolder)
                 state.items.isEmpty() && state.scan == null && state.error == null ->
                     CenteredMessage(stringResource(if (state.unreadableFolders > 0) R.string.no_media_readable else R.string.no_media))
                 state.items.isEmpty() -> Unit
@@ -285,33 +268,6 @@ private fun LegendSwatch(color: androidx.compose.ui.graphics.Color, text: String
         Box(Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun EmptyState(onPick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.DateRange,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(72.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.empty_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onPick) { Text(stringResource(R.string.pick_folder)) }
     }
 }
 

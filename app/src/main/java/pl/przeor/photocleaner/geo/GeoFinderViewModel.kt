@@ -1,7 +1,6 @@
 package pl.przeor.photocleaner.geo
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -22,13 +21,12 @@ import java.io.File
 
 class GeoFinderViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val prefs = application.getSharedPreferences("geofinder", Context.MODE_PRIVATE)
     private val scanner = FolderScanner(application)
     private val operations = FixOperations((application as PhotoCleanerApp).container.safeWriter)
     private val visualDiagnostics = VisualDiagnostics(application)
 
     // Current review session (declared before the state so initialisation order is safe).
-    private var folder: File? = null
+    private val folder: File? = (application as PhotoCleanerApp).container.settingsStore.folder
     private val pool = ArrayList<MediaFile>()   // every media file in the folder and its subfolders (possible sources)
     private val queue = ArrayList<MediaFile>()  // files without a GPS position, in scan order
     private var index = 0
@@ -45,7 +43,7 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     /** A finished write together with what the session looked like before it. */
     private class Undoable(val written: FixOperations.Written, val before: MediaFile, val index: Int, val manual: Boolean)
 
-    private val _state = MutableStateFlow<UiState>(UiState.Idle(loadSavedFolder()))
+    private val _state = MutableStateFlow<UiState>(UiState.Idle(folder))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val app: Application get() = getApplication()
@@ -58,13 +56,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             canUndo = undoable != null,
         )
 
-    fun onFolderPicked(picked: File) {
-        prefs.edit().putString(KEY_FOLDER, picked.path).apply()
-        forgetUndo()
-        folder = picked
-        _state.value = UiState.Idle(folder)
-    }
-
     fun startScan() {
         val target = (when (val s = _state.value) {
             is UiState.Idle -> s.folder
@@ -72,7 +63,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
             is UiState.Review -> if (s.busy) return else s.folder
             is UiState.Scanning -> return
         }) ?: return
-        folder = target
         // The files of the previous scan go now, with their descriptors and embeddings, not when
         // the new ones are ready: two libraries at once are too much for a big folder.
         pool.clear()
@@ -265,12 +255,6 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
         _state.value = done(current.folder)
     }
 
-    fun backToStart() {
-        if ((_state.value as? UiState.Done)?.busy == true) return
-        forgetUndo()
-        _state.value = UiState.Idle(folder)
-    }
-
     /**
      * Shows the next file that can be written to, with or without proposals, or finishes. After
      * an undo this walks over files it has passed before; [counts] takes each of them once.
@@ -317,13 +301,5 @@ class GeoFinderViewModel(application: Application) : AndroidViewModel(applicatio
     private fun replace(old: MediaFile, new: MediaFile) {
         pool.indexOfFirst { it.file == old.file }.takeIf { it >= 0 }?.let { pool[it] = new }
         queue.indexOfFirst { it.file == old.file }.takeIf { it >= 0 }?.let { queue[it] = new }
-    }
-
-    private fun loadSavedFolder(): File? {
-        return prefs.getString(KEY_FOLDER, null)?.let(::File)?.takeIf { it.isDirectory }?.also { folder = it }
-    }
-
-    private companion object {
-        const val KEY_FOLDER = "folder_path"
     }
 }

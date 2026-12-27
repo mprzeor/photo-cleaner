@@ -20,7 +20,7 @@ object CameraFileName {
     /** Such a name for the file [name] taken at [takenAt]. It keeps `_lr` and its extension: a new name does not turn a video into a JPEG. */
     fun of(takenAt: Long, zone: ZoneId, name: String): String {
         val extension = MediaTypes.extension(name).let { if (it == "jpeg" || it == "jpe") "jpg" else it }
-        val edited = if (name.substringBeforeLast('.').endsWith(EDITED, ignoreCase = true)) EDITED else ""
+        val edited = if (name.contains(EDITED, ignoreCase = true)) EDITED else ""
         return TIME.format(Instant.ofEpochMilli(takenAt).atZone(zone)) + edited + "." + extension
     }
 }

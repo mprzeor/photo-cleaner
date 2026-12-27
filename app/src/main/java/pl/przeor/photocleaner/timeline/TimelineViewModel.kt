@@ -1,7 +1,6 @@
 package pl.przeor.photocleaner.timeline
 
 import android.app.Application
-import android.content.Context
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,7 +8,6 @@ import coil3.SingletonImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,9 +36,9 @@ import java.io.File
 import java.time.ZoneId
 
 class TimelineViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val folder: File? = (application as PhotoCleanerApp).container.settingsStore.folder
     private val scanner = FolderScanner()
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(UiState(folderName = folder?.let { PhoneFolder.label(it) }.orEmpty()))
     val state: StateFlow<UiState> = _state.asStateFlow()
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
     /** One-off messages for the snackbar. */
@@ -60,34 +58,13 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
     private val writer: SafeWriter get() = (app as PhotoCleanerApp).container.safeWriter
 
     init {
-        if (restoreFolder()) rescan()
-    }
-
-    /** Shows the folder picked last time; false when there is none (any more). The caller starts the scan. */
-    private fun restoreFolder(): Boolean {
-        val folder = prefs.getString(KEY_FOLDER, null)?.let(::File)?.takeIf { it.isDirectory } ?: return false
-        _state.update { it.copy(folder = folder, folderName = PhoneFolder.label(folder)) }
-        return true
-    }
-
-    fun openFolder(folder: File) {
-        prefs.edit().putString(KEY_FOLDER, folder.path).apply()
-        forgetUndo()
-        _state.update {
-            it.withItems(emptyList())
-                .copy(folder = folder, folderName = PhoneFolder.label(folder), error = null, pending = null, unreadableFolders = 0)
-        }
         rescan()
     }
 
     /** Lists the folder and reads every file in it; the screen is covered meanwhile. */
     fun rescan() {
-        val folder = _state.value.folder ?: return
-        val previous = scanJob
+        val folder = folder ?: return
         scanJob = viewModelScope.launch {
-            // One is under way when Android ended the app behind the folder picker: the folder of
-            // before is being scanned when the picked one arrives.
-            previous?.cancelAndJoin()
             _state.update { it.copy(scan = ScanProgress(FolderScanner.Phase.LISTING, 0, 0), error = null) }
             try {
                 val scanned = scanner.scan(folder) { phase, done, total ->
@@ -332,7 +309,5 @@ class TimelineViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val TAG = "TimelineViewModel"
-        const val PREFS = "phototimeline"
-        const val KEY_FOLDER = "folder_path"
     }
 }

@@ -8,6 +8,7 @@ import java.io.File
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("photocleaner_prefs", Context.MODE_PRIVATE)
 
+    /** The folder all functions work on, chosen on the start screen; null when there is none (any more). */
     var folder: File?
         get() = prefs.getString(KEY_FOLDER, null)?.let(::File)?.takeIf { it.isDirectory }
         set(value) = prefs.edit { putString(KEY_FOLDER, value?.path) }

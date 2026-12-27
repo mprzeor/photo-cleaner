@@ -72,10 +72,6 @@ class ScanEngine(private val scope: CoroutineScope) {
         job?.cancel()
     }
 
-    fun reset() {
-        _state.value = ScanState.Idle
-    }
-
     /** Takes a photo that was moved to the Trash out of the current result. */
     fun remove(key: String) = _state.update { s ->
         if (s is ScanState.Done) s.copy(features = s.features.filterNot { it.key == key }) else s

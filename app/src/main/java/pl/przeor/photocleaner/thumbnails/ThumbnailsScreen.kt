@@ -23,14 +23,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.przeor.photocleaner.R
+import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.ui.common.ProgressDialog
-import pl.przeor.photocleaner.ui.common.rememberFolderPicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThumbnailsScreen(viewModel: ThumbnailsViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val pickFolder = rememberFolderPicker(viewModel::start)
 
     if (state.running) {
         ProgressDialog(stringResource(R.string.thumbnails_making), state.done, state.total, onCancel = viewModel::cancel)
@@ -53,7 +52,10 @@ fun ThumbnailsScreen(viewModel: ThumbnailsViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.thumbnails_about), style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = pickFolder) { Text(stringResource(R.string.pick_folder)) }
+            viewModel.folder?.let { folder ->
+                Text(PhoneFolder.label(folder), style = MaterialTheme.typography.titleMedium)
+                Button(onClick = viewModel::start) { Text(stringResource(R.string.thumbnails_make)) }
+            }
             state.error?.let { ErrorText(it) }
             state.target?.let { target ->
                 Text(target, style = MaterialTheme.typography.titleMedium)

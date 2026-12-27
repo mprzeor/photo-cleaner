@@ -9,7 +9,6 @@ import pl.przeor.photocleaner.timeline.model.ZoneInfo
 import pl.przeor.photocleaner.timeline.model.ZoneResolver
 import pl.przeor.photocleaner.timeline.model.ZoneSource
 import pl.przeor.photocleaner.timeline.scan.FolderScanner
-import java.io.File
 import java.time.ZoneId
 
 /** A one-off message for the snackbar; [undoToken] adds an "Undo" action for the change it reports. */
@@ -40,7 +39,6 @@ data class PendingChange(
 }
 
 data class UiState(
-    val folder: File? = null,
     val folderName: String = "",
     /** Non-null while a scan is running. */
     val scan: ScanProgress? = null,

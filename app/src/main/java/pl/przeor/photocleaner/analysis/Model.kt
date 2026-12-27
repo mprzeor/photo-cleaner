@@ -25,6 +25,8 @@ class ImageFeatures(
 ) {
     val key: String get() = file.path
     val name: String get() = file.name
+    /** Such a photo is not deleted, see [EditedPhoto]. */
+    val isEdited: Boolean get() = EditedPhoto.isEdited(name)
     val effectiveTime: Long get() = takenAt ?: lastModified
     val hasLocation: Boolean get() = latitude != null && longitude != null
     val pixels: Long get() = width.toLong() * height
@@ -34,6 +36,6 @@ class ImageFeatures(
 class DuplicateGroup(val items: List<ImageFeatures>) {
     val id: String = items.first().key
     val totalBytes: Long = items.sumOf { it.size }
-    /** Space freed if everything except the best photo is deleted. */
-    val reclaimableBytes: Long = totalBytes - items.first().size
+    /** Space freed if everything except the best photo and the edited ones is deleted. */
+    val reclaimableBytes: Long = items.drop(1).filterNot { it.isEdited }.sumOf { it.size }
 }
