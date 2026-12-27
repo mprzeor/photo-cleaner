@@ -94,6 +94,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
     }
     val undatedCount = remember(state.items) { state.items.count { !it.hasMetadataDate } }
     val foreignCount = remember(state.items) { state.items.count { !it.fromSamsungGalaxy } }
+    val otherDateCount = remember(state.items) { state.items.count { it.dateDiffersFromName } }
     val otherNameCount = remember(state.items) { state.items.count { !it.hasCameraName } }
 
     Scaffold(
@@ -181,7 +182,7 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
                     CenteredMessage(stringResource(if (state.unreadableFolders > 0) R.string.no_media_readable else R.string.no_media))
                 state.items.isEmpty() -> Unit
                 else -> {
-                    HintBar(total = state.items.size, undated = undatedCount, foreign = foreignCount, otherName = otherNameCount)
+                    HintBar(total = state.items.size, undated = undatedCount, otherDate = otherDateCount, foreign = foreignCount, otherName = otherNameCount)
                     if (visibleItems.isEmpty()) {
                         CenteredMessage(stringResource(R.string.no_undated))
                     } else {
@@ -243,14 +244,15 @@ fun TimelineApp(viewModel: TimelineViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun HintBar(total: Int, undated: Int, foreign: Int, otherName: Int) {
+private fun HintBar(total: Int, undated: Int, otherDate: Int, foreign: Int, otherName: Int) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(
-            text = stringResource(R.string.stats, total, undated, foreign, otherName),
+            text = stringResource(R.string.stats, total, undated, otherDate, foreign, otherName),
             style = MaterialTheme.typography.labelLarge,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LegendSwatch(UndatedRed, stringResource(R.string.legend_undated))
+            LegendSwatch(OtherDateOrange, stringResource(R.string.legend_other_date))
             LegendSwatch(ForeignBlue, stringResource(R.string.legend_foreign))
             LegendSwatch(OtherNameGreen, stringResource(R.string.legend_other_name))
         }

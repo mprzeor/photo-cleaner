@@ -49,6 +49,7 @@ fun Thumbnail(
 fun MarkFrames(item: MediaItem, shape: Shape) {
     listOfNotNull(
         UndatedRed.takeUnless { item.hasMetadataDate },
+        OtherDateOrange.takeIf { item.dateDiffersFromName },
         ForeignBlue.takeUnless { item.fromSamsungGalaxy },
         OtherNameGreen.takeUnless { item.hasCameraName },
     ).forEachIndexed { index, color ->

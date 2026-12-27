@@ -74,8 +74,7 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
 - **Code layout:** the duplicate finder sits directly in `pl.przeor.photocleaner`, Geo in
   `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`, Thumbnails in
   `pl.przeor.photocleaner.thumbnails`. What they share is in `files/`. They need nothing from
-  each other, with one exception: after a rename Timeline takes the file out of the results of
-  Duplicates.
+  each other.
 
 ## Permissions and network
 

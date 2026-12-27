@@ -23,9 +23,10 @@
 
     <string name="hint_drag">Long-press a thumbnail and drag it onto another day or between other files to change its capture date. Long-press and release a red-framed file in place to give it the date from its file name.</string>
     <string name="legend_undated">red = no date in metadata</string>
+    <string name="legend_other_date">orange = photo with another date than in its name</string>
     <string name="legend_foreign">blue = not from a Samsung Galaxy</string>
     <string name="legend_other_name">green = not named like 20260131_142530.jpg</string>
-    <string name="stats">Files: %1$d · no date: %2$d · not Samsung: %3$d · other name: %4$d</string>
+    <string name="stats">Files: %1$d · no date: %2$d · date not as in the name: %3$d · not Samsung: %4$d · other name: %5$d</string>
 
     <string name="details_taken">Capture date</string>
     <string name="details_zone">Time zone</string>

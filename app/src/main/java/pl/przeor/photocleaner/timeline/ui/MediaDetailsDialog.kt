@@ -60,7 +60,11 @@ fun MediaDetailsDialog(
                 DetailRow(
                     label = stringResource(R.string.details_taken),
                     value = item.takenAt?.let { Formats.dateTime(it, zone.zone) } ?: stringResource(R.string.dialog_no_date),
-                    valueColor = if (item.takenAt == null) UndatedRed else Color.Unspecified,
+                    valueColor = when {
+                        item.takenAt == null -> UndatedRed
+                        item.dateDiffersFromName -> OtherDateOrangeText
+                        else -> Color.Unspecified
+                    },
                     detail = if (item.takenAt == null) {
                         when (item.timelineSource) {
                             DateSource.FILE_NAME -> stringResource(R.string.dialog_position_from_name, Formats.dateTime(item.timelineTime, deviceZone))
