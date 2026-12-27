@@ -8,14 +8,14 @@ import java.util.Locale
 import java.util.TimeZone
 
 object ExifReader {
-    class Meta(val latitude: Double?, val longitude: Double?, val takenAt: Long?)
+    class Meta(val latitude: Double?, val longitude: Double?, val takenAt: Long?, /** Degrees to turn the stored picture by. */ val rotation: Int)
 
-    private val EMPTY = Meta(null, null, null)
+    private val EMPTY = Meta(null, null, null, 0)
 
     fun read(file: File): Meta = try {
         val exif = ExifInterface(file)
         val latLong = exif.latLong
-        Meta(latLong?.getOrNull(0), latLong?.getOrNull(1), takenAt(exif::getAttribute))
+        Meta(latLong?.getOrNull(0), latLong?.getOrNull(1), takenAt(exif::getAttribute), exif.rotationDegrees)
     } catch (e: Exception) {
         EMPTY
     }

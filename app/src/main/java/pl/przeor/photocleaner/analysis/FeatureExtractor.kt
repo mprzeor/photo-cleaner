@@ -2,6 +2,7 @@ package pl.przeor.photocleaner.analysis
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import pl.przeor.photocleaner.data.media.ExifReader
 import pl.przeor.photocleaner.vision.Pixels
 import pl.przeor.photocleaner.vision.SemanticEmbedder
@@ -30,9 +31,15 @@ class FeatureExtractor(private val embedder: SemanticEmbedder?) {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = BitmapFactory.decodeFile(file.path, opts) ?: return null
+        val stored = BitmapFactory.decodeFile(file.path, opts) ?: return null
 
-        // 3. Hashes, histogram and look, the last with the neural model when it could be loaded.
+        // 3. Metadata, and the picture upright: a portrait photo is often stored lying down, and its
+        // edited copy is not.
+        val meta = ExifReader.read(file)
+        val upright = Matrix().apply { postRotate(meta.rotation.toFloat()) }
+        val bitmap = Bitmap.createBitmap(stored, 0, 0, stored.width, stored.height, upright, true)
+
+        // 4. Hashes, histogram and look, the last with the neural model when it could be loaded.
         val (pixels, embedding) = try {
             val argb = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -42,9 +49,6 @@ class FeatureExtractor(private val embedder: SemanticEmbedder?) {
             bitmap.recycle()
         }
         val hashes = ImageHasher.compute(pixels.argb, pixels.width, pixels.height)
-
-        // 4. Metadata.
-        val meta = ExifReader.read(file)
 
         return ImageFeatures(
             file = file,

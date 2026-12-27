@@ -295,8 +295,8 @@ turned, zoomed, brighter, a bit of everything): the default hashes find 126 of t
 
 ### Notes & limitations
 
-- **Orientation:** hashes are computed on the stored pixels, ignoring EXIF rotation. Shots from the same burst share
-  orientation so this rarely matters; thumbnails (Coil) are shown correctly rotated.
+- **Orientation:** photos are compared upright, turned by their EXIF rotation. So a portrait photo that is stored lying down
+  matches its edited copy that is not.
 - **Scale:** pairwise matching is O(n²) with tiny constants – ~10 k photos group in well under a second on
   hashes alone; the look is by far the slowest rule. The time window leaves it few pairs to compare.
 - **Scan time:** the neural model takes one photo at a time, so it adds its few milliseconds for each to the scan.
