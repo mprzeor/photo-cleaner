@@ -78,18 +78,18 @@ class MatchSettingsTest {
 
     @Test
     fun `chips list the active rules`() {
-        assertEquals(listOf("pHash ≤ 12", "dHash ≤ 12"), defaults.summaryChips())
+        assertEquals(listOf("pHash ≥ 81%", "dHash ≥ 81%"), defaults.summaryChips())
         assertEquals(
-            listOf("pHash ≤ 16", "dHash ≤ 16", "aHash ≤ 12", "Colour ≥ 80%"),
+            listOf("pHash ≥ 75%", "dHash ≥ 75%", "Colour ≥ 80%", "Look ≥ 70%"),
             Preset.LOOSE.apply(defaults).summaryChips(),
         )
-        assertEquals(listOf("pHash ≤ 6", "dHash ≤ 6", "All must agree"), Preset.STRICT.apply(defaults).summaryChips())
+        assertEquals(listOf("pHash ≥ 91%", "dHash ≥ 91%", "All must agree"), Preset.STRICT.apply(defaults).summaryChips())
     }
 
     @Test
     fun `all must agree is only mentioned when there is more than one algorithm`() {
         val one = defaults.copy(dHashEnabled = false, requireAllVisual = true)
-        assertEquals(listOf("pHash ≤ 12"), one.summaryChips())
+        assertEquals(listOf("pHash ≥ 81%"), one.summaryChips())
     }
 
     @Test

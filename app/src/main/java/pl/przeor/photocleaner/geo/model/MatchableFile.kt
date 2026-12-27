@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.geo.model
 
-import pl.przeor.photocleaner.geo.vision.VisualSignature
+import pl.przeor.photocleaner.vision.VisualSignature
 
 /** Minimal view of a file used by the matchers (keeps them free of Android types so they are unit-testable). */
 interface MatchableFile {

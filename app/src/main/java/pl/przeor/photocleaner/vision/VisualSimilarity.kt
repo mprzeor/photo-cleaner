@@ -1,6 +1,6 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
-import pl.przeor.photocleaner.geo.vision.VisualSignature.Companion.LAYOUT_SIZE
+import pl.przeor.photocleaner.vision.VisualSignature.Companion.LAYOUT_SIZE
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt

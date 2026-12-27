@@ -1,14 +1,14 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import pl.przeor.photocleaner.geo.vision.SyntheticImages.gradient
-import pl.przeor.photocleaner.geo.vision.SyntheticImages.landscape
-import pl.przeor.photocleaner.geo.vision.SyntheticImages.mirrored
-import pl.przeor.photocleaner.geo.vision.SyntheticImages.nightCity
-import pl.przeor.photocleaner.geo.vision.SyntheticImages.room
+import pl.przeor.photocleaner.vision.SyntheticImages.gradient
+import pl.przeor.photocleaner.vision.SyntheticImages.landscape
+import pl.przeor.photocleaner.vision.SyntheticImages.mirrored
+import pl.przeor.photocleaner.vision.SyntheticImages.nightCity
+import pl.przeor.photocleaner.vision.SyntheticImages.room
 
 class VisualSimilarityTest {
 

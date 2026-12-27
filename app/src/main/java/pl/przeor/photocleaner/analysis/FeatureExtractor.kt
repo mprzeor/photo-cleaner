@@ -3,14 +3,17 @@ package pl.przeor.photocleaner.analysis
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import pl.przeor.photocleaner.data.media.ExifReader
+import pl.przeor.photocleaner.vision.Pixels
+import pl.przeor.photocleaner.vision.SemanticEmbedder
+import pl.przeor.photocleaner.vision.SignatureExtractor
 import java.io.File
 
 /**
  * The expensive per-image step. Decodes the picture at a small size (≤ ~160 px on the long
- * edge, using JPEG's native sub-sampling so it is cheap), computes every hash + the colour
- * histogram, and reads EXIF GPS/time. Returns null when the file cannot be decoded.
+ * edge, using JPEG's native sub-sampling so it is cheap), computes every hash, the colour
+ * histogram and the look, and reads EXIF GPS/time. Returns null when the file cannot be decoded.
  */
-class FeatureExtractor {
+class FeatureExtractor(private val embedder: SemanticEmbedder?) {
 
     fun extract(file: File): ImageFeatures? {
         // 1. Read dimensions only.
@@ -29,12 +32,16 @@ class FeatureExtractor {
         }
         val bitmap = BitmapFactory.decodeFile(file.path, opts) ?: return null
 
-        // 3. Hash + histogram.
-        val hashes = try {
-            ImageHasher.compute(bitmap)
+        // 3. Hashes, histogram and look, the last with the neural model when it could be loaded.
+        val (pixels, embedding) = try {
+            val argb = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            // The model last: MediaPipe recycles the bitmap it was given.
+            Pixels(bitmap.width, bitmap.height, argb) to embedder?.embed(bitmap)
         } finally {
             bitmap.recycle()
         }
+        val hashes = ImageHasher.compute(pixels.argb, pixels.width, pixels.height)
 
         // 4. Metadata.
         val meta = ExifReader.read(file)
@@ -49,6 +56,7 @@ class FeatureExtractor {
             dHash = hashes.dHash,
             pHash = hashes.pHash,
             histogram = hashes.histogram,
+            look = SignatureExtractor.extract(pixels).withEmbedding(embedding),
             latitude = meta.latitude,
             longitude = meta.longitude,
             takenAt = meta.takenAt,

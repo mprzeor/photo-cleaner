@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
 /**
  * Compact description of how a picture looks, built by [SignatureExtractor] from a thumbnail and

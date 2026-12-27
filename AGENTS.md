@@ -20,7 +20,8 @@ This holds for writing code and for reviewing it:
   function for the start screen ends it: its view model goes, with what it found. Keep nothing of
   it for later.
 - **The functions do not depend on each other.** A change in Timeline needs nothing from Geo or
-  Duplicates, and the other way round. Shared code is for reading and writing files.
+  Duplicates, and the other way round. Shared code is for reading and writing files, and `vision/`
+  for comparing how two pictures look (Geo and Duplicates).
 - **Keep a change as small as the request.** Prefer the variant that rules a case out over code
   that handles it. When a change is about to grow far beyond the request, say so first.
 - **In a review, report what can really happen on that phone.** Give the steps that lead to it and

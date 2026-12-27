@@ -152,7 +152,8 @@ When both files have an embedding: **55 % neural engine + 45 % classic engine**;
 classic engine alone. As a guide: unrelated photos come out around 10–35 %, the same place
 photographed again 50–80 %, bursts and copies above 85 %. The limit of "weak similarity" on the
 "by look" list is 45 % (`VisualSimilarity.THRESHOLD`); the list always shows the four most
-similar files, the threshold only decides the marking. The review screen shows the combined
+similar files, the threshold only decides the marking. Duplicates uses the same score for its rule
+**Look**, so a change of the model or of the weights changes both. The review screen shows the combined
 score and, separately, the score of the model and of the classic descriptors.
 
 Limitations: MobileNet embeddings describe the *kind* of scene, not the identity of an object –

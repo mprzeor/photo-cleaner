@@ -6,6 +6,10 @@ import android.media.ThumbnailUtils
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
+import pl.przeor.photocleaner.vision.Pixels
+import pl.przeor.photocleaner.vision.SemanticEmbedder
+import pl.przeor.photocleaner.vision.SignatureExtractor
+import pl.przeor.photocleaner.vision.VisualSignature
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt

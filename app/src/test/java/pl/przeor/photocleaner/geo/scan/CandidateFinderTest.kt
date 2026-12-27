@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.przeor.photocleaner.geo.model.MatchableFile
 import pl.przeor.photocleaner.geo.model.Need
-import pl.przeor.photocleaner.geo.vision.SignatureExtractor
-import pl.przeor.photocleaner.geo.vision.SyntheticImages
-import pl.przeor.photocleaner.geo.vision.VisualSignature
-import pl.przeor.photocleaner.geo.vision.VisualSimilarity
+import pl.przeor.photocleaner.vision.SignatureExtractor
+import pl.przeor.photocleaner.vision.SyntheticImages
+import pl.przeor.photocleaner.vision.VisualSignature
+import pl.przeor.photocleaner.vision.VisualSimilarity
 
 class CandidateFinderTest {
 

@@ -1,10 +1,12 @@
 package pl.przeor.photocleaner.processing
 
+import android.content.Context
 import android.os.SystemClock
 import pl.przeor.photocleaner.analysis.FeatureExtractor
 import pl.przeor.photocleaner.analysis.ImageFeatures
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
+import pl.przeor.photocleaner.vision.SemanticEmbedder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,8 @@ sealed interface ScanState {
         val durationMs: Long,
         /** Subfolders that could not be listed: their photos are in no part of this result. */
         val unreadableFolders: Int = 0,
+        /** Paths of the photos moved to the Trash since the scan; [features] still has them. */
+        val trashed: Set<String> = emptySet(),
     ) : ScanState
 
     data class Error(val message: String) : ScanState
@@ -48,7 +52,7 @@ sealed interface ScanState {
  * publishes [ScanState.Done] with the list the results screen groups. Nothing is kept between
  * scans: each one reads all photos.
  */
-class ScanEngine(private val scope: CoroutineScope) {
+class ScanEngine(private val scope: CoroutineScope, private val context: Context) {
     private val _state = MutableStateFlow<ScanState>(ScanState.Idle)
     val state: StateFlow<ScanState> = _state.asStateFlow()
 
@@ -72,9 +76,9 @@ class ScanEngine(private val scope: CoroutineScope) {
         job?.cancel()
     }
 
-    /** Takes a photo that was moved to the Trash out of the current result. */
+    /** Marks a photo of the current result as moved to the Trash. */
     fun remove(key: String) = _state.update { s ->
-        if (s is ScanState.Done) s.copy(features = s.features.filterNot { it.key == key }) else s
+        if (s is ScanState.Done) s.copy(trashed = s.trashed + key) else s
     }
 
     private suspend fun runScan(folder: File, recursive: Boolean) {
@@ -90,26 +94,33 @@ class ScanEngine(private val scope: CoroutineScope) {
         val failed = AtomicInteger()
         _state.value = ScanState.Running(photos.size, 0, 0)
 
-        val extractor = FeatureExtractor()
-        coroutineScope {
-            repeat(Runtime.getRuntime().availableProcessors().coerceIn(2, 6)) {
-                launch(Dispatchers.Default) {
-                    while (true) {
-                        ensureActive()
-                        val i = next.getAndIncrement()
-                        val photo = photos.getOrNull(i) ?: break
-                        results[i] = try {
-                            extractor.extract(photo)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) { // includes OutOfMemoryError on odd files
-                            null
+        var embedder: SemanticEmbedder? = null
+        try {
+            // Set in there: a scan cancelled meanwhile gets no result back, and the model would stay open.
+            withContext(Dispatchers.IO) { embedder = SemanticEmbedder.open(context) }
+            val extractor = FeatureExtractor(embedder)
+            coroutineScope {
+                repeat(Runtime.getRuntime().availableProcessors().coerceIn(2, 6)) {
+                    launch(Dispatchers.Default) {
+                        while (true) {
+                            ensureActive()
+                            val i = next.getAndIncrement()
+                            val photo = photos.getOrNull(i) ?: break
+                            results[i] = try {
+                                extractor.extract(photo)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) { // includes OutOfMemoryError on odd files
+                                null
+                            }
+                            if (results[i] == null) failed.incrementAndGet()
+                            synchronized(done) { _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get()) }
                         }
-                        if (results[i] == null) failed.incrementAndGet()
-                        synchronized(done) { _state.value = ScanState.Running(photos.size, done.incrementAndGet(), failed.get()) }
                     }
                 }
             }
+        } finally {
+            embedder?.close()
         }
 
         _state.value = ScanState.Done(

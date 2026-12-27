@@ -156,7 +156,8 @@ fun ResultsScreen(vm: ResultsViewModel, onBack: () -> Unit) {
                             group = group,
                             withoutOriginal = withoutOriginal,
                             onOpen = { photo ->
-                                viewerState = ViewerState(
+                                // Not while new groups are being made: they would change the photo in the viewer.
+                                if (!computing) viewerState = ViewerState(
                                     groupKeys = group.items.mapTo(HashSet()) { it.key },
                                     initialKey = photo.key,
                                 )
@@ -292,7 +293,7 @@ private fun EmptyState(totalPhotos: Int, incompleteScan: Boolean, onOpenFilters:
             Text("No duplicates with the current rules", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Try the Loose preset, raise the distance thresholds, or turn off the GPS/time constraints.",
+                "Turn on Look, lower the similarity, or turn off the GPS/time constraints.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )

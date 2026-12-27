@@ -9,8 +9,8 @@ import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.files.inParallel
 import pl.przeor.photocleaner.geo.meta.MetadataReader
 import pl.przeor.photocleaner.geo.model.MediaFile
-import pl.przeor.photocleaner.geo.vision.SemanticEmbedder
 import pl.przeor.photocleaner.geo.vision.SignatureLoader
+import pl.przeor.photocleaner.vision.SemanticEmbedder
 import java.io.File
 import java.util.Locale
 

@@ -12,7 +12,7 @@ import java.io.File
 
 class HomeViewModel(container: AppContainer) : ViewModel() {
     private val store = container.settingsStore
-    val engine = ScanEngine(viewModelScope)
+    val engine = ScanEngine(viewModelScope, container.appContext)
 
     val folder: File? = store.folder
 

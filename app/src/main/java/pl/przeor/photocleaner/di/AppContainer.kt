@@ -7,7 +7,7 @@ import pl.przeor.photocleaner.files.SafeWriter
 
 /** Hand-rolled dependency container; small enough that a DI framework isn't worth it. */
 class AppContainer(context: Context) {
-    private val appContext: Context = context.applicationContext
+    val appContext: Context = context.applicationContext
     val contentResolver: ContentResolver get() = appContext.contentResolver
 
     /** For Geo and Timeline: every change to a photo or a video goes through it. */

@@ -57,7 +57,7 @@ fun FilterSheet(
         ) {
             Text("Matching rules", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Changes apply instantly — no rescan needed.",
+                "No rescan needed. With thousands of photos new groups can take a few seconds.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -82,12 +82,7 @@ fun FilterSheet(
                 enabled = settings.pHashEnabled,
                 onEnabled = { onChange(settings.copy(pHashEnabled = it)) },
             ) {
-                IntSlider(
-                    label = "Max Hamming distance",
-                    value = settings.pHashMaxDistance,
-                    range = 0..24,
-                    onChange = { onChange(settings.copy(pHashMaxDistance = it)) },
-                )
+                HashSlider(settings.pHashMaxDistance) { onChange(settings.copy(pHashMaxDistance = it)) }
             }
 
             AlgorithmCard(
@@ -96,12 +91,7 @@ fun FilterSheet(
                 enabled = settings.dHashEnabled,
                 onEnabled = { onChange(settings.copy(dHashEnabled = it)) },
             ) {
-                IntSlider(
-                    label = "Max Hamming distance",
-                    value = settings.dHashMaxDistance,
-                    range = 0..24,
-                    onChange = { onChange(settings.copy(dHashMaxDistance = it)) },
-                )
+                HashSlider(settings.dHashMaxDistance) { onChange(settings.copy(dHashMaxDistance = it)) }
             }
 
             AlgorithmCard(
@@ -110,12 +100,7 @@ fun FilterSheet(
                 enabled = settings.aHashEnabled,
                 onEnabled = { onChange(settings.copy(aHashEnabled = it)) },
             ) {
-                IntSlider(
-                    label = "Max Hamming distance",
-                    value = settings.aHashMaxDistance,
-                    range = 0..24,
-                    onChange = { onChange(settings.copy(aHashMaxDistance = it)) },
-                )
+                HashSlider(settings.aHashMaxDistance) { onChange(settings.copy(aHashMaxDistance = it)) }
             }
 
             AlgorithmCard(
@@ -124,12 +109,25 @@ fun FilterSheet(
                 enabled = settings.histogramEnabled,
                 onEnabled = { onChange(settings.copy(histogramEnabled = it)) },
             ) {
-                IntSlider(
-                    label = "Min similarity",
+                SimilaritySlider(
                     value = (settings.histogramMinSimilarity * 100).roundToInt(),
                     range = 50..100,
+                    percent = { it },
                     onChange = { onChange(settings.copy(histogramMinSimilarity = it / 100f)) },
-                    valueLabel = { "$it%" },
+                )
+            }
+
+            AlgorithmCard(
+                title = "Look",
+                description = "A neural model with colours, where they are, and edges, as in Geo. Finds the same scene when the frame has moved. Similar views may match too, so turn on “Taken close in time” with it.",
+                enabled = settings.lookEnabled,
+                onEnabled = { onChange(settings.copy(lookEnabled = it)) },
+            ) {
+                SimilaritySlider(
+                    value = (settings.lookMinSimilarity * 100).roundToInt(),
+                    range = 50..99, // rounding can leave a copy just below 100
+                    percent = { it },
+                    onChange = { onChange(settings.copy(lookMinSimilarity = it / 100f)) },
                 )
             }
 
@@ -271,18 +269,27 @@ private fun SwitchRow(
     }
 }
 
+/** The limit of a hash, kept as the number of bits that may differ, but shown as how alike the photos have to be. */
 @Composable
-private fun IntSlider(
-    label: String,
+private fun HashSlider(maxDistance: Int, onChange: (Int) -> Unit) = SimilaritySlider(
+    value = -maxDistance,
+    range = -24..0,
+    percent = { MatchSettings.hashPercent(-it) },
+    onChange = { onChange(-it) },
+)
+
+/** How alike two photos have to be. Every visual rule has this slider, and to the right is always stricter. */
+@Composable
+private fun SimilaritySlider(
     value: Int,
     range: IntRange,
+    percent: (Int) -> Int,
     onChange: (Int) -> Unit,
-    valueLabel: (Int) -> String = { it.toString() },
 ) {
     Column {
         Row {
-            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(valueLabel(value), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text("Similarity at least", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("${percent(value)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
         SteppedSlider(
             value = value.toFloat(),
@@ -290,6 +297,10 @@ private fun IntSlider(
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = (range.last - range.first - 1).coerceAtLeast(0),
         )
+        Row {
+            Text("← Finds more", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            Text("Only more alike →", style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 

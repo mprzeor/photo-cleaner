@@ -64,10 +64,10 @@ fun AppNavGraph(container: AppContainer) {
             )
         }
         composable(Routes.RESULTS) { entry ->
-            // The scan belongs to the screen below this one.
+            // The scan belongs to the screen below this one, and so do its groups: they are the same when the user comes back.
             val below = remember(entry) { navController.getBackStackEntry(Routes.DUPLICATES) }
             val home: HomeViewModel = viewModel(below) { HomeViewModel(container) }
-            val vm: ResultsViewModel = viewModel { ResultsViewModel(container, home.engine) }
+            val vm: ResultsViewModel = viewModel(below) { ResultsViewModel(container, home.engine) }
             ResultsScreen(vm = vm, onBack = { navController.popBackStack() })
         }
         composable(Routes.GEO) {

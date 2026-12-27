@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.przeor.photocleaner.vision.SignatureExtractor
+import pl.przeor.photocleaner.vision.SyntheticImages.landscape
 import kotlin.random.Random
 
 class DuplicateGrouperTest {
@@ -73,6 +75,17 @@ class DuplicateGrouperTest {
         val base = photo("a", histogram = floatArrayOf(0.5f, 0.5f, 0f))
         assertTrue(DuplicateGrouper.matches(base, photo("b", histogram = floatArrayOf(0.5f, 0.25f, 0.25f)), s))
         assertFalse(DuplicateGrouper.matches(base, photo("b", histogram = floatArrayOf(0.5f, 0.125f, 0.375f)), s))
+    }
+
+    @Test
+    fun `the look finds the same scene in a moved frame, but not another scene`() {
+        val s = MatchSettings(pHashEnabled = false, dHashEnabled = false, lookEnabled = true)
+        val scene = photo("a", look = SignatureExtractor.extract(landscape(seed = 1)))
+        val moved = photo("b", look = SignatureExtractor.extract(landscape(shift = 0.08f, seed = 2)))
+        assertTrue(DuplicateGrouper.matches(scene, moved, s))
+        assertFalse(DuplicateGrouper.matches(scene, moved, s.copy(lookMinSimilarity = 1f)))
+        assertFalse(DuplicateGrouper.matches(scene, photo("room"), s))
+        assertFalse(DuplicateGrouper.matches(scene, photo("room"), defaults.copy(lookEnabled = true, requireAllVisual = true)))
     }
 
     @Test
@@ -168,14 +181,14 @@ class DuplicateGrouperTest {
     }
 
     @Test
-    fun `a chain of matches is one group even when its ends do not match`() {
+    fun `every photo of a group matches the best one there`() {
         // a–b and b–c are 10 bits apart, a–c 20: more than the limit of 12.
         val s = defaults.copy(dHashEnabled = false)
-        val a = photo("a", pHash = 0L)
-        val b = photo("b", pHash = bits(10))
-        val c = photo("c", pHash = bits(20))
+        val a = photo("a", pHash = 0L, size = 3)
+        val c = photo("c", pHash = bits(20), size = 1)
         assertFalse(DuplicateGrouper.matches(a, c, s))
-        assertEquals(listOf(setOf("a", "b", "c")), keys(group(listOf(a, c, b), s)).map { it.toSet() })
+        assertEquals(listOf(listOf("a", "b")), keys(group(listOf(c, photo("b", pHash = bits(10), size = 2), a), s)))
+        assertEquals(listOf(listOf("b", "a", "c")), keys(group(listOf(c, photo("b", pHash = bits(10), size = 4), a), s)))
     }
 
     @Test
@@ -222,6 +235,13 @@ class DuplicateGrouperTest {
     }
 
     @Test
+    fun `a photo in the Trash leaves its group, and one photo is no group`() {
+        val g = group(listOf(photo("best", size = 3), photo("b", size = 2), photo("c", size = 1))).single()
+        assertEquals(listOf("b", "c"), g.without(setOf("best", "elsewhere"))?.items?.map { it.key })
+        assertEquals(null, g.without(setOf("best", "c")))
+    }
+
+    @Test
     fun `the group that frees the most space comes first`() {
         val far = bits(64)
         val photos = listOf(
@@ -242,37 +262,21 @@ class DuplicateGrouperTest {
     }
 
     @Test
-    fun `with the time rule on the groups are the same as comparing every pair`() {
-        // The grouper sorts by time and stops looking once a photo is outside the window; that
-        // shortcut must not change the answer.
+    fun `no photo is in two groups, and none is left out that matches the best of a group`() {
         for (seed in 1..8) {
             val photos = scenes(Random(seed), count = 150)
-            for (minutes in listOf(1, 10, 60)) {
-                val s = defaults.copy(timeEnabled = true, timeMaxMinutes = minutes)
-                val actual = keys(group(photos, s)).map { it.toSet() }.toSet()
-                assertEquals("seed $seed, $minutes min", everyPair(photos, s), actual)
-                assertTrue("seed $seed, $minutes min: nothing to compare", minutes < 10 || actual.isNotEmpty())
+            for (s in listOf(defaults, defaults.copy(timeEnabled = true, timeMaxMinutes = 10))) {
+                val groups = group(photos, s)
+                val grouped = groups.flatMap { it.items }
+                assertTrue(groups.isNotEmpty())
+                assertEquals(grouped.size, grouped.toSet().size)
+                for (g in groups) {
+                    val best = g.items.first()
+                    assertTrue(g.items.drop(1).all { DuplicateGrouper.matches(best, it, s) })
+                    assertTrue((photos - grouped.toSet()).none { DuplicateGrouper.matches(best, it, s) })
+                }
             }
         }
-    }
-
-    @Test
-    fun `without the time rule the groups are the same as comparing every pair`() {
-        for (seed in 1..4) {
-            val photos = scenes(Random(seed), count = 150)
-            val actual = keys(group(photos)).map { it.toSet() }.toSet()
-            assertEquals("seed $seed", everyPair(photos, defaults), actual)
-            assertTrue(actual.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun `a narrower time window never merges more`() {
-        val photos = scenes(Random(3), count = 150)
-        val wide = group(photos, defaults.copy(timeEnabled = true, timeMaxMinutes = 60)).sumOf { it.items.size }
-        val narrow = group(photos, defaults.copy(timeEnabled = true, timeMaxMinutes = 1)).sumOf { it.items.size }
-        assertTrue("$narrow <= $wide", narrow <= wide)
-        assertTrue(narrow < photos.size)
     }
 
     /** Photos of a dozen scenes, a few noisy shots of each, spread over about three hours. */
@@ -294,19 +298,5 @@ class DuplicateGrouperTest {
                 lastModified = random.nextLong(0, 180 * MINUTE),
             )
         }
-    }
-
-    /** The plain definition of a group: photos connected by matching pairs, however far apart. */
-    private fun everyPair(photos: List<ImageFeatures>, s: MatchSettings): Set<Set<String>> {
-        val groupOf = photos.associate { it.key to mutableSetOf(it.key) }.toMutableMap()
-        for (i in photos.indices) for (j in i + 1 until photos.size) {
-            if (!DuplicateGrouper.matches(photos[i], photos[j], s)) continue
-            val a = groupOf.getValue(photos[i].key)
-            val b = groupOf.getValue(photos[j].key)
-            if (a === b) continue
-            a += b
-            b.forEach { groupOf[it] = a }
-        }
-        return groupOf.values.filter { it.size > 1 }.map { it.toSet() }.toSet()
     }
 }
