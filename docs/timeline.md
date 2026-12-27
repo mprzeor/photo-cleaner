@@ -14,9 +14,10 @@ Button names and labels are given here as they appear on screen. The function:
 5. lets you hold a thumbnail and drag it to another day or between other files,
 6. asks for confirmation before it writes, showing the old and the new date,
 7. marks files without a date in the metadata with a red frame (on the timeline they then stand by the date from the file name or by the modification time),
-8. marks files that do not come from a Samsung Galaxy with a blue frame. It reads the maker of a photo from EXIF `Make`/`Model`, and of a video from the keys `com.android.manufacturer`/`com.android.model`, the iTunes tags `©mak`/`©mod` (old iPhones), the Samsung Camera atom `smta` (the model in `mdln`) and the `auth` field ("Galaxy S23 Ultra"). SEF data alone (`sefd`/the `SEFT` trailer) is not enough – the editor of Samsung Gallery adds it to other makers' videos too. No maker = blue frame; the details window explains where the result comes from,
-9. marks files that are not named the way the camera of a Samsung Galaxy names them (`20260131_142530.jpg`) with a green frame, and gives them such a name on request,
-10. on a tap on a thumbnail shows the details: a larger preview, the capture date, the time zone and its source, the camera, the name and size of the file, and an "Open" button.
+8. marks photos whose capture date is not the one in their name (`20260131_142530.jpg`, `IMG_20260131_142530.jpg`) with an orange frame. The name is read in the time zone of the photo, so one from a journey fits its name, and a difference of less than a minute does not count. Videos are left out: their date is an instant without a zone, and it may be the one at which the recording ended,
+9. marks files that do not come from a Samsung Galaxy with a blue frame. It reads the maker of a photo from EXIF `Make`/`Model`, and of a video from the keys `com.android.manufacturer`/`com.android.model`, the iTunes tags `©mak`/`©mod` (old iPhones), the Samsung Camera atom `smta` (the model in `mdln`) and the `auth` field ("Galaxy S23 Ultra"). SEF data alone (`sefd`/the `SEFT` trailer) is not enough – the editor of Samsung Gallery adds it to other makers' videos too. No maker = blue frame; the details window explains where the result comes from,
+10. marks files that are not named the way the camera of a Samsung Galaxy names them (`20260131_142530.jpg`) with a green frame, and gives them such a name on request,
+11. on a tap on a thumbnail shows the details: a larger preview, the capture date, the time zone and its source, the camera, the name and size of the file, and an "Open" button.
 
 ## How dragging works
 
@@ -32,12 +33,14 @@ Button names and labels are given here as they appear on screen. The function:
 
 ## File names
 
-The details of a file with a green frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Such a name may end in `_lr`, the user's mark for a photo edited in Lightroom (`20260131_142530_lr.jpg`). A file with another name that has `_lr` in it (`IMG_0001_lr.jpg`, `20260131_142530_lr(1).jpg`) has a green frame like any other, and a rename puts `_lr` at the end of the new name.
+The details of a file with a green or an orange frame offer "Rename to …" with the name its capture date makes, in the zone the timeline shows the file in. There is nothing to type, and a file without a capture date in its metadata cannot be renamed. The extension stays (`.jpeg` becomes `.jpg`), and a video or a HEIC photo named that way has no green frame. Such a name may end in `_lr`, the user's mark for a photo edited in Lightroom (`20260131_142530_lr.jpg`). A file with another name that has `_lr` in it (`IMG_0001_lr.jpg`, `20260131_142530_lr(1).jpg`) has a green frame like any other, and a rename puts `_lr` at the end of the new name.
 
 - A name that another file of the folder has is refused; no file is overwritten and no number is added.
 - The date is read from the file once more before the rename, which is refused when the list shows another one.
 - After a rename the last date change of that file can no longer be undone.
-- Only files with a green frame are renamed.
+- Only files with a green or an orange frame are renamed. With an orange one the date in the old name is lost, so when that was the right one, the capture date is to be changed first.
+- Thumbnails goes by names: rename first and make the thumbnails then. Of a photo renamed later, the thumbnail made before is to be deleted by hand, or a photo that gets the old name is taken to have it already.
+- The original of an edited photo in `_raw` is not renamed along with it (see Duplicates in the [README](../README.md#duplicates)).
 
 ## Time zone
 

@@ -1,9 +1,11 @@
 package pl.przeor.photocleaner.timeline.model
 
+import pl.przeor.photocleaner.timeline.meta.Parsers
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlin.math.abs
 
 /** Where the timestamp that places a file on the timeline came from. */
 enum class DateSource { METADATA, FILE_NAME, FILE_MODIFIED }
@@ -19,7 +21,7 @@ data class MediaItem(
     val isVideo: Boolean,
     /** Capture time from EXIF / MP4 metadata; null when the file carries none (shown with a red frame). */
     val takenAt: Long?,
-    /** Timestamp parsed from a camera-style file name, used only to place undated files on the timeline. */
+    /** Timestamp parsed from a camera-style file name; places undated files on the timeline and decides the orange frame. */
     val nameDate: Long?,
     /**
      * Time zone the capture time was recorded in: EXIF `OffsetTimeOriginal` (`+02:00`) for photos,
@@ -60,9 +62,21 @@ data class MediaItem(
     /** False (green frame) when the file is not named the way the camera of a Samsung Galaxy names its files. */
     val hasCameraName: Boolean get() = CameraFileName.matches(name)
 
-    /** The name such a camera would have given this file; null when it has one, or no capture date to make it of. */
+    /**
+     * True (orange frame) for a photo whose capture date is a minute or more off the date in its
+     * name, read in the zone of the photo. Videos are left out: their date is an instant without a
+     * zone, and it may be the one at which the recording ended.
+     */
+    val dateDiffersFromName: Boolean
+        get() {
+            if (isVideo || takenAt == null) return false
+            val named = (if (zoneOffset == null) nameDate else Parsers.dateFromFileName(name, zoneOffset)) ?: return false
+            return abs(takenAt - named) >= 60_000
+        }
+
+    /** The name such a camera would have given this file; null when it has one that fits its date, or no capture date to make it of. */
     fun cameraName(zone: ZoneId): String? =
-        takenAt?.takeUnless { hasCameraName }?.let { CameraFileName.of(it, zone, name) }
+        takenAt?.takeIf { !hasCameraName || dateDiffersFromName }?.let { CameraFileName.of(it, zone, name) }
 
     /** The time this file is shown at on the timeline. */
     val timelineTime: Long get() = takenAt ?: nameDate ?: lastModified
