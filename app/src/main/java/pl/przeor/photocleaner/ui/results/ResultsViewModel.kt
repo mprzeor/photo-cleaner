@@ -47,6 +47,9 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
     private val _computing = MutableStateFlow(false)
     val computing: StateFlow<Boolean> = _computing.asStateFlow()
 
+    /** Whether new groups are on their way; a photo that goes to the Trash meanwhile does not end that. */
+    private var grouping = false
+
     private val _withoutOriginal = MutableStateFlow(emptySet<File>())
     /** The photos in [groups] that are edited and have no original. Looked up with them, so also after an original goes to the Trash. */
     val withoutOriginal: StateFlow<Set<File>> = _withoutOriginal.asStateFlow()
@@ -66,7 +69,9 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
         .map { (it as? ScanState.Done)?.features ?: emptyList() }
         .distinctUntilChanged()
 
-    val totalPhotos: StateFlow<Int> = features.map { it.size }
+    private val trashed: Flow<Set<String>> = engine.state.map { it.trashed }.distinctUntilChanged()
+
+    val totalPhotos: StateFlow<Int> = combine(features, trashed) { f, gone -> f.size - gone.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Subfolders the scan behind these results could not list; 0 when it listed every one. */
@@ -77,19 +82,27 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
     /**
      * Groups are recomputed whenever the features or the (debounced) settings change.
      * `mapLatest` cancels an in-flight computation if the user keeps dragging a slider.
+     * A photo that goes to the Trash only leaves its group: the others stay as they are on screen,
+     * also after a while in another app, hence `Lazily`.
      */
     val groups: StateFlow<List<DuplicateGroup>> =
         combine(features, _settings.debounce(150)) { f, s -> f to s }
             .mapLatest { (f, s) ->
                 _computing.value = true
-                val result = withContext(Dispatchers.Default) { DuplicateGrouper.group(f, s) }
+                grouping = true
+                val gone = engine.state.value.trashed
+                withContext(Dispatchers.Default) { DuplicateGrouper.group(f.filterNot { it.key in gone }, s) }
+                    .also { grouping = false }
+            }
+            .combine(trashed) { groups, gone -> groups.mapNotNull { it.without(gone) } }
+            .mapLatest { result ->
                 _withoutOriginal.value = withContext(Dispatchers.IO) {
                     EditedPhoto.withoutOriginal(result.flatMap { group -> group.items.map { it.file } })
                 }
-                _computing.value = false
+                _computing.value = grouping
                 result
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // --- Settings -----------------------------------------------------------------
 
@@ -154,6 +167,8 @@ class ResultsViewModel(private val container: AppContainer, private val engine: 
             }
         }
     }
+
+    private val ScanState.trashed: Set<String> get() = (this as? ScanState.Done)?.trashed.orEmpty()
 
     private companion object {
         const val TAG = "ResultsViewModel"

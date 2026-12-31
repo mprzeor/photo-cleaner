@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
 /**
  * A decoded image as packed ARGB pixels (row-major, `0xAARRGGBB`). Deliberately free of Android

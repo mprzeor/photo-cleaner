@@ -1,6 +1,5 @@
 package pl.przeor.photocleaner.analysis
 
-import android.graphics.Bitmap
 import kotlin.math.PI
 import kotlin.math.cos
 
@@ -12,7 +11,7 @@ class HashResult(
 )
 
 /**
- * Computes all supported fingerprints of a (small, already down-sampled) bitmap in one pass.
+ * Computes the hashes and the histogram of a (small, already down-sampled) picture in one pass.
  *
  *  - aHash: 8×8 grayscale, bit = pixel > mean. Simple, loose.
  *  - dHash: 9×8 grayscale, bit = left pixel < right pixel. Encodes gradients; fast and
@@ -31,16 +30,8 @@ object ImageHasher {
     private const val P_SIZE = 32
     private const val P_LOW = 8
 
-    fun compute(bitmap: Bitmap): HashResult {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        return compute(pixels, w, h)
-    }
-
-    /** The same for raw ARGB pixels: [w] × [h] of them, row by row from the top. */
-    internal fun compute(pixels: IntArray, w: Int, h: Int): HashResult {
+    /** [pixels] are ARGB, [w] × [h] of them, row by row from the top. */
+    fun compute(pixels: IntArray, w: Int, h: Int): HashResult {
         val gray = FloatArray(w * h)
         val hist = FloatArray(HIST_BINS)
         for (i in pixels.indices) {

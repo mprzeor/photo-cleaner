@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
 import kotlin.math.roundToInt
 import kotlin.random.Random

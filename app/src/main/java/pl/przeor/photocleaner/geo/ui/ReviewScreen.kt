@@ -56,7 +56,7 @@ import pl.przeor.photocleaner.files.PhoneFolder
 import pl.przeor.photocleaner.geo.UiState
 import pl.przeor.photocleaner.geo.model.MediaFile
 import pl.przeor.photocleaner.geo.scan.CandidateFinder
-import pl.przeor.photocleaner.geo.vision.VisualSimilarity
+import pl.przeor.photocleaner.vision.VisualSimilarity
 import java.io.File
 
 @Composable

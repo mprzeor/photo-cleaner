@@ -8,9 +8,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import pl.przeor.photocleaner.files.MediaTypes
 import pl.przeor.photocleaner.files.PhoneFolder
-import pl.przeor.photocleaner.geo.vision.SemanticEmbedder
 import pl.przeor.photocleaner.geo.vision.SignatureLoader
-import pl.przeor.photocleaner.geo.vision.VisualSimilarity
+import pl.przeor.photocleaner.vision.SemanticEmbedder
+import pl.przeor.photocleaner.vision.VisualSimilarity
 import java.io.File
 import java.util.Locale
 

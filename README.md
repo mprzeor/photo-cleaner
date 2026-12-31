@@ -73,8 +73,8 @@ Kotlin · Jetpack Compose · Material 3 · Coroutines · Coil · MediaPipe · os
   open counts as unread, not as one without a date.
 - **Code layout:** the duplicate finder sits directly in `pl.przeor.photocleaner`, Geo in
   `pl.przeor.photocleaner.geo`, Timeline in `pl.przeor.photocleaner.timeline`, Thumbnails in
-  `pl.przeor.photocleaner.thumbnails`. What they share is in `files/`. They need nothing from
-  each other.
+  `pl.przeor.photocleaner.thumbnails`. What they share is in `files/`, and in `vision/` for Geo and
+  Duplicates. They need nothing from each other.
 
 ## Permissions and network
 
@@ -88,7 +88,7 @@ The app asks for the first three once, before the start screen, and does not go 
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Geo | Map tiles (OpenStreetMap) of the manual location picker. `ACCESS_NETWORK_STATE` comes from a MediaPipe dependency. |
 
 The app's own code sends no file and no metadata anywhere; the only network traffic is map tiles
-while the Geo map is open. MediaPipe (used by Geo to compare how files look) would by default
+while the Geo map is open. MediaPipe (used by Geo and Duplicates to compare how files look) would by default
 report usage statistics to Google; that is switched off in `AndroidManifest.xml` by removing its
 upload backend. After upgrading MediaPipe check that the merged manifest still has no
 `CctBackendFactory` entry:
@@ -146,7 +146,7 @@ rules for it, and hand-written ones would have to be proven on a device. A debug
 about 109 MB: from Android 9 on the build stores the code (75 MB) uncompressed, so that the phone
 runs it straight from the APK. LiteRT's native runtime that MediaPipe 1.x needs takes 12 MB.
 
-The image model used by Geo, `app/src/main/assets/models/mobilenet_v3_large.tflite` (10.9 MB,
+The image model used by Geo and Duplicates, `app/src/main/assets/models/mobilenet_v3_large.tflite` (10.9 MB,
 Apache 2.0), comes from
 `https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_large/float32/1/mobilenet_v3_large.tflite`.
 
@@ -166,6 +166,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ SafeWriter.kt            every change to a photo or a video, and its undo
 │  ├─ FileTimes.kt             a file's modification time
 │  └─ Parallel.kt              reading several files at once
+├─ vision/                     how alike two pictures look, for Duplicates and Geo - see docs/geo.md
 ├─ ui/
 │  ├─ start/AccessGate.kt      asks for the permissions before anything else
 │  ├─ start/StartScreen.kt     the start screen: the folder and the choice between the four functions
@@ -178,7 +179,7 @@ app/src/main/java/pl/przeor/photocleaner/
 │  ├─ ImageHasher.kt           aHash / dHash / pHash / HSV histogram, area-average resampler, DCT
 │  ├─ Similarity.kt            Hamming, histogram intersection, haversine
 │  ├─ FeatureExtractor.kt      decode small bitmap → HashResult + EXIF → ImageFeatures
-│  ├─ DuplicateGrouper.kt      union-find grouping under MatchSettings (cancellable)
+│  ├─ DuplicateGrouper.kt      puts photos with the best one they match, under MatchSettings (cancellable)
 │  ├─ MatchSettings.kt         filter model + presets + chip labels
 │  ├─ EditedPhoto.kt           photos edited in Lightroom (_lr) and their originals in _raw
 │  └─ Model.kt                 ImageFeatures, DuplicateGroup
@@ -222,7 +223,8 @@ app/src/main/java/pl/przeor/photocleaner/
   deleted like any other photo, and the frame turns red once the last one is gone (`a.dng` and `a.jpg` may both be there).
 - **Move to Trash** in the viewer moves the photo on screen to the system Trash, after the
   system's own confirmation. Nothing is deleted outright: the photo can be restored from the gallery's bin until
-  the system empties it. It leaves the results once MediaStore says that it is in the Trash.
+  the system empties it. It leaves its group once MediaStore says that it is in the Trash;
+  the other groups stay as they are.
 - The Trash exists only in MediaStore, so the photo is looked up there by the path of its file and by nothing
   else (`MediaLibrary.uriOf`). A photo the media library does not have at that path is not moved, and the screen
   says so. It is never looked up by name and size: among duplicates that finds the copy in another folder. The
@@ -237,12 +239,12 @@ app/src/main/java/pl/przeor/photocleaner/
 
 | Phase | Cost | Depends on filters? | Where |
 |---|---|---|---|
-| **Feature extraction** – decode, aHash, dHash, pHash, colour histogram, EXIF GPS + time | expensive (I/O + decode per photo) | **No** – everything is always computed | `ScanEngine` / `FeatureExtractor`, kept in memory until the next scan or until Duplicates is left |
-| **Matching** – compare the features pairwise, union‑find into groups | cheap (bit ops in memory, and the names in the `_raw` folders when there are edited photos) | **Yes** | `DuplicateGrouper` and `EditedPhoto`, re‑run on every filter change |
+| **Feature extraction** – decode, aHash, dHash, pHash, colour histogram, look, EXIF GPS + time | expensive (I/O + decode per photo) | **No** – everything is always computed | `ScanEngine` / `FeatureExtractor`, kept in memory until the next scan or until Duplicates is left |
+| **Matching** – compare the best photo with all others, then the best of those left, and so on | in memory, no photo is read again (only the names in the `_raw` folders when there are edited photos) | **Yes** | `DuplicateGrouper` and `EditedPhoto`, re‑run on every filter change |
 
 Because extraction never depends on which algorithm you choose, all fingerprints are computed once per scan and the
-filters only affect the cheap step. The user can therefore flip algorithms, drag thresholds or toggle GPS/time on the
-results screen and see groups update in well under a second, with no rescan. The home screen stays minimal.
+filters only affect the second step. The user can therefore flip algorithms, drag thresholds or toggle GPS/time on the
+results screen and see the groups change with no rescan. With Look on and thousands of photos that can take seconds. The home screen stays minimal.
 
 ---
 
@@ -250,20 +252,30 @@ results screen and see groups update in well under a second, with no rescan. The
 
 | Rule | What it does | Default |
 |---|---|---|
-| **pHash** (perceptual) | 32×32 grayscale → 2‑D DCT → 8×8 low frequencies → bits vs. median. Robust to resizing, compression, small edits. | on, Hamming ≤ 12 |
-| **dHash** (difference) | 9×8 grayscale, bit = left < right neighbour. Encodes gradients; fast, good for bursts. | on, Hamming ≤ 12 |
-| **aHash** (average) | 8×8 grayscale, bit = pixel > mean. Loose; finds more incl. false positives. | off, Hamming ≤ 8 |
+| **pHash** (perceptual) | 32×32 grayscale → 2‑D DCT → 8×8 low frequencies → bits vs. median. Robust to resizing, compression, small edits. | on, ≥ 81 % (at most 12 of 64 bits differ) |
+| **dHash** (difference) | 9×8 grayscale, bit = left < right neighbour. Encodes gradients; fast, good for bursts. | on, ≥ 81 % (12 bits) |
+| **aHash** (average) | 8×8 grayscale, bit = pixel > mean. Loose; finds more incl. false positives. | off, ≥ 88 % (8 bits) |
 | **Colour histogram** | 8 hue × 4 sat × 4 val bins, histogram intersection. Same scene, different framing. | off, ≥ 85 % |
+| **Look** (`vision/VisualSimilarity`) | Geo's “by look”, see [docs/geo.md](docs/geo.md): a neural model together with colours, where they are, and edges. Finds a retake with a moved frame. Similar views may match too, so it is best used with the time window. Without the model, should it not load, the rest is used alone. | off, ≥ 70 % |
 | Require all to agree | AND instead of OR across the enabled visual rules. | off |
 | **GPS proximity** | Haversine distance between EXIF positions must be ≤ N metres. Option to skip when a photo has no GPS. | off, 100 m |
-| **Time window** | Photos must be taken within N minutes (EXIF, else file date). Also turns the O(n²) comparison into a sliding window → big speed‑up on large libraries. | off, 10 min |
+| **Time window** | Photos must be taken within N minutes (EXIF, else file date). Checked before the visual rules → big speed‑up on large libraries. | off, 10 min |
 
 Presets **Strict / Balanced / Loose** set the visual rules in one tap; GPS and time settings are kept.
+Every visual rule has the same slider, how alike the photos have to be: to the right is stricter.
+Look is on only in Loose. aHash is on in none: at 12 bits it took 37 of the 351 pairs of different photos below for the same.
+
+Every photo of a group matches the best one there. One that matches only another copy is left for a later group, or
+for none, so a walk with a photo every few minutes does not become one group.
 
 Sanity check of the hash design (Python port of the same code, synthetic scenes): identical → 0 bits,
 resized+recompressed → 1–2, hand‑held burst shifts → 8–16, unrelated scenes → 24–40. So the default 12 separates
 well, and the colour histogram (0.90 for shifted shots vs. 0.05–0.17 unrelated) is what rescues looser framing in the
 Loose preset.
+
+The same for the look, with the app's own code and model on 27 real photos, each reframed in seven ways (moved by 3, 6 and 10 %,
+turned, zoomed, brighter, a bit of everything): the default hashes find 126 of the 189 reframed photos, the look at 70 % finds
+188 (176 without the model), and neither takes any of the 351 pairs of different photos for the same. Real retakes, with people moving, are harder.
 
 ---
 
@@ -283,14 +295,14 @@ Loose preset.
 
 ### Notes & limitations
 
-- **Orientation:** hashes are computed on the stored pixels, ignoring EXIF rotation. Shots from the same burst share
-  orientation so this rarely matters; thumbnails (Coil) are shown correctly rotated.
+- **Orientation:** photos are compared upright, turned by their EXIF rotation. So a portrait photo that is stored lying down
+  matches its edited copy that is not.
 - **Scale:** pairwise matching is O(n²) with tiny constants – ~10 k photos group in well under a second on
-  hashes alone; the colour histogram is the slowest rule. Enabling the time window makes it near‑linear.
+  hashes alone; the look is by far the slowest rule. The time window leaves it few pairs to compare.
+- **Scan time:** the neural model takes one photo at a time, so it adds its few milliseconds for each to the scan.
 - **Background execution:** a scan goes on while another app is on screen, but Android may end the app meanwhile.
   Stay in the app during a long one.
 
 ### Ideas for later
 - BK‑tree / multi‑index hashing to make hash matching sub‑quadratic without the time filter.
-- On‑device embeddings (e.g. a small CLIP/MobileNet via TFLite) as a fifth, semantic similarity rule.
 - Exact‑duplicate short‑cut via file size + SHA‑1 before hashing.

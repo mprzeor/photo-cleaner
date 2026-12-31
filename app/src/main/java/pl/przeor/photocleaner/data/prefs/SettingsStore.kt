@@ -28,6 +28,8 @@ class SettingsStore(context: Context) {
             aHashMaxDistance = prefs.getInt("ahash_max", d.aHashMaxDistance),
             histogramEnabled = prefs.getBoolean("hist_on", d.histogramEnabled),
             histogramMinSimilarity = prefs.getFloat("hist_min", d.histogramMinSimilarity),
+            lookEnabled = prefs.getBoolean("look_on", d.lookEnabled),
+            lookMinSimilarity = prefs.getFloat("look_min", d.lookMinSimilarity),
             requireAllVisual = prefs.getBoolean("require_all", d.requireAllVisual),
             geoEnabled = prefs.getBoolean("geo_on", d.geoEnabled),
             geoMaxDistanceMeters = prefs.getInt("geo_max_m", d.geoMaxDistanceMeters),
@@ -46,6 +48,8 @@ class SettingsStore(context: Context) {
         putInt("ahash_max", s.aHashMaxDistance)
         putBoolean("hist_on", s.histogramEnabled)
         putFloat("hist_min", s.histogramMinSimilarity)
+        putBoolean("look_on", s.lookEnabled)
+        putFloat("look_min", s.lookMinSimilarity)
         putBoolean("require_all", s.requireAllVisual)
         putBoolean("geo_on", s.geoEnabled)
         putInt("geo_max_m", s.geoMaxDistanceMeters)

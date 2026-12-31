@@ -1,6 +1,6 @@
 package pl.przeor.photocleaner.geo.model
 
-import pl.przeor.photocleaner.geo.vision.VisualSignature
+import pl.przeor.photocleaner.vision.VisualSignature
 import java.io.File
 
 /** Where the "taken at" timestamp came from. */

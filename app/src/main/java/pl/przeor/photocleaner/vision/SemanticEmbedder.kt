@@ -1,4 +1,4 @@
-package pl.przeor.photocleaner.geo.vision
+package pl.przeor.photocleaner.vision
 
 import android.content.Context
 import android.graphics.Bitmap

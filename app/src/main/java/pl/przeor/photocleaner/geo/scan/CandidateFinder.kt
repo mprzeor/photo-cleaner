@@ -2,7 +2,7 @@ package pl.przeor.photocleaner.geo.scan
 
 import pl.przeor.photocleaner.geo.model.MatchableFile
 import pl.przeor.photocleaner.geo.model.Need
-import pl.przeor.photocleaner.geo.vision.VisualSimilarity
+import pl.przeor.photocleaner.vision.VisualSimilarity
 import java.util.Locale
 import kotlin.math.abs
 

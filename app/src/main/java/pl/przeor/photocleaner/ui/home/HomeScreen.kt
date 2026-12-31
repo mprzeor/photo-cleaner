@@ -192,12 +192,12 @@ private fun HowItWorksCard() {
             Text("How it works", style = MaterialTheme.typography.titleSmall)
             Text(
                 "A scan analyses every photo: perceptual hashes (pHash, dHash, aHash), a colour " +
-                    "histogram, GPS position and capture time.",
+                    "histogram, how the photo looks, GPS position and capture time.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 "Which algorithms are used and how strict they are can be changed on the results " +
-                    "screen — groups update instantly without rescanning.",
+                    "screen — groups update without rescanning.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
